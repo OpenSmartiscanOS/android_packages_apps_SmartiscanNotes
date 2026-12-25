@@ -82,6 +82,8 @@ class SelfTest : BroadcastReceiver() {
             // -- clear out anything left from earlier runs
             context.contentResolver.delete(
                 Uri.parse("content://${NotesContract.AUTHORITY}/notes_file"), null, null)
+            context.contentResolver.delete(
+                Uri.parse(NotesContract.URI_NOTES_POS), null, null)
 
             // 1. position auto-assignment: first insert gets max+1
             val id1 = insertRaw(context, "alpha\nbeta")

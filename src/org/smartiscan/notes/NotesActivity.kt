@@ -56,6 +56,7 @@ class NotesActivity : Activity() {
     }
 
     companion object {
+        const val REQ_CROP_IMAGE = 4101
         const val REQ_SELECT_IMAGE = 31
         const val STATE_INIT = 1
         const val STATE_LIST = 2
@@ -108,6 +109,15 @@ class NotesActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_CROP_IMAGE) {
+            if (resultCode == RESULT_OK && data != null) {
+                val w = data.getIntExtra(org.smartiscan.notes.ui.detail.CropImageActivity.RESULT_W, 0)
+                val h = data.getIntExtra(org.smartiscan.notes.ui.detail.CropImageActivity.RESULT_H, 0)
+                if (w > 0 && h > 0) detailPanel?.onImageCropped(cropPosition, w, h)
+            }
+            cropPosition = -1
+            return
+        }
         if (requestCode == REQ_SELECT_IMAGE && resultCode == RESULT_OK && data != null) {
             val uriStr = data.getStringExtra(SelectImageActivity.EXTRA_RESULT_URI) ?: return
             worker.execute {
@@ -494,6 +504,13 @@ class NotesActivity : Activity() {
             override fun onEditModeChanged(editing: Boolean) {
                 actionBar.enterState(if (editing) 3 else 2, folderId == NotesContract.FOLDER_RECYCLE_BIN)
             }
+            override fun onRequestCropImage(position: Int, name: String) {
+                cropPosition = position
+                val intent = android.content.Intent(this@NotesActivity, org.smartiscan.notes.ui.detail.CropImageActivity::class.java)
+                    .putExtra(org.smartiscan.notes.ui.detail.CropImageActivity.EXTRA_NAME, name)
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, REQ_CROP_IMAGE)
+            }
         }
         detailView = panel
         detailPanel = panel
@@ -511,12 +528,19 @@ class NotesActivity : Activity() {
         }
     }
 
+    private var cropPosition = -1
+
     private fun handleBack() {
         when {
             searchBar != null -> exitSearchMode()
             state == STATE_DETAIL || state == STATE_EDIT -> {
                 val panel = detailPanel
-                if (panel != null && panel.editMode) panel.exitEdit() else leaveDetail()
+                // A11: BACK during a drag is consumed outright (spec §7 backchain)
+                when {
+                    panel != null && panel.isDraggingImage() -> Unit
+                    panel != null && panel.editMode -> panel.exitEdit()
+                    else -> leaveDetail()
+                }
             }
             else -> finish()
         }

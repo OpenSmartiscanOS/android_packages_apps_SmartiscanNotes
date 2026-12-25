@@ -153,7 +153,91 @@ class ListPanel(context: Context) : FrameLayout(context) {
                 }
             }
         }
+        wireDrag()
         applyTheme()
+    }
+
+    // ------------------------------------------------------------ drag reorder
+    // A11 NotesListView: long-press drags a card, live reorder, positions persist
+    // to notes_pos on drop. Float snapshot follows the finger; the top/bottom
+    // quarter zones auto-scroll (drag_scroll_start=0.25).
+    private var dragFloat: android.widget.ImageView? = null
+    private var dragIndex = -1
+    private var dragGrabOffset = 0f
+    private val dragScroller = object : Runnable {
+        var delta = 0
+        override fun run() {
+            if (delta == 0 || dragFloat == null) return
+            listView.smoothScrollBy(delta, 40)
+            listView.postDelayed(this, 40)
+        }
+    }
+
+    private fun wireDrag() {
+        listView.onDragStart = start@ { rawPos, rawX, rawY ->
+            val pos = rawPos - listView.headerViewsCount
+            if (pos !in 0 until adapter.count) return@start false
+            val idx = rawPos - listView.firstVisiblePosition
+            if (idx < 0 || idx >= listView.childCount) return@start false
+            val card = listView.getChildAt(idx) as? NoteCardView ?: return@start false
+            if (folderId == NotesContract.FOLDER_RECYCLE_BIN) return@start false // no reorder in trash
+            val bmp = android.graphics.Bitmap.createBitmap(card.width, card.height, android.graphics.Bitmap.Config.ARGB_8888)
+            card.draw(android.graphics.Canvas(bmp))
+            val cardLoc = IntArray(2).also { card.getLocationOnScreen(it) }
+            val panelLoc = IntArray(2).also { getLocationOnScreen(it) }
+            dragGrabOffset = rawY - cardLoc[1]
+            dragIndex = pos
+            val iv = android.widget.ImageView(context)
+            iv.setImageBitmap(bmp)
+            iv.alpha = 0.94f
+            iv.elevation = 8f * resources.displayMetrics.density
+            addView(iv, FrameLayout.LayoutParams(card.width, card.height))
+            iv.translationX = (cardLoc[0] - panelLoc[0]).toFloat()
+            iv.translationY = (cardLoc[1] - panelLoc[1]).toFloat()
+            dragFloat = iv
+            card.alpha = 0.3f
+            listDragging = true
+            true
+        }
+        listView.onDragMove = move@ { rawX, rawY ->
+            val iv = dragFloat ?: return@move
+            val panelLoc = IntArray(2).also { getLocationOnScreen(it) }
+            iv.translationY = rawY - panelLoc[1] - dragGrabOffset
+            val lvLoc = IntArray(2).also { listView.getLocationOnScreen(it) }
+            val inListY = (rawY - lvLoc[1]).toInt()
+            val hit = listView.pointToPosition(listView.width / 2, inListY) - listView.headerViewsCount
+            if (hit in 0 until adapter.count && hit != dragIndex) {
+                adapter.moveItem(dragIndex, hit)
+                dragIndex = hit
+            }
+            val zone = (listView.height * 0.25f).toInt()
+            dragScroller.delta = when {
+                inListY < zone -> -listView.height / 10
+                inListY > listView.height - zone -> listView.height / 10
+                else -> 0
+            }
+            listView.removeCallbacks(dragScroller)
+            if (dragScroller.delta != 0) listView.post(dragScroller)
+        }
+        listView.onDragEnd = {
+            listDragging = false
+            dragScroller.delta = 0
+            listView.removeCallbacks(dragScroller)
+            val floatView = dragFloat
+            dragFloat = null
+            // defer: removal inside the touch dispatch reenters layout (see DetailPanel)
+            post { if (floatView != null) removeView(floatView) }
+            val entries = adapter.entries()
+            if (dragIndex in entries.indices) {
+                val draggedId = entries[dragIndex].id
+                val below = entries.getOrNull(dragIndex + 1)?.id
+                worker.execute {
+                    NotesRepository.repositionNote(context, draggedId, below)
+                    main.post { reload() }
+                }
+            }
+            dragIndex = -1
+        }
     }
 
     private fun adapterCountOpen(): Boolean = false
@@ -225,7 +309,10 @@ class ListPanel(context: Context) : FrameLayout(context) {
 
     // ---------------------------------------------------------- pull to refresh
 
+    private var listDragging = false
+
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (listDragging) return false // note-drag owns the stream; no pull-refresh
         if (folderId == NotesContract.FOLDER_RECYCLE_BIN) return super.onInterceptTouchEvent(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {

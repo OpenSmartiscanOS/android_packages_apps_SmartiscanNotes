@@ -26,7 +26,27 @@ class NotesListView @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : ListView(context, attrs) {
 
+    var onDragStart: ((Int, Float, Float) -> Boolean)? = null // position, rawX, rawY -> consumed
+    var onDragMove: ((Float, Float) -> Unit)? = null
+    var onDragEnd: (() -> Unit)? = null
+
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var dragMode = false
+    private var downPosition = -1
+    private val longPressCheck = Runnable {
+        if (!dragMode && downPosition >= 0) {
+            val cb = onDragStart
+            if (cb != null && cb.invoke(downPosition, lastRawX, lastRawY)) {
+                dragMode = true
+                // cancel the child touch so cards don't keep the pressed state
+                val cancel = MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, lastRawX, lastRawY, 0)
+                super.onTouchEvent(cancel)
+                cancel.recycle()
+            }
+        }
+    }
+    private var lastRawX = 0f
+    private var lastRawY = 0f
     private var swipeView: NoteCardView? = null
     private var openView: NoteCardView? = null
     private var downX = 0f
@@ -41,21 +61,46 @@ class NotesListView @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 downX = ev.x
                 downY = ev.y
+                lastRawX = ev.rawX
+                lastRawY = ev.rawY
                 swiping = false
                 horizontal = false
                 swipeView = itemAt(ev.x, ev.y)
+                downPosition = pointToPosition(ev.x.toInt(), ev.y.toInt())
+                removeCallbacks(longPressCheck)
+                if (downPosition != INVALID_POSITION && onDragStart != null) {
+                    postDelayed(longPressCheck, 500)
+                }
             }
             MotionEvent.ACTION_MOVE -> {
+                lastRawX = ev.rawX
+                lastRawY = ev.rawY
+                                if (dragMode) return true // redirect the stream into onTouchEvent's drag branch
                 val dx = ev.x - downX
                 val dy = ev.y - downY
+                if (!dragMode && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                    removeCallbacks(longPressCheck) // real movement — no long-press drag
+                    downPosition = -1
+                }
                 if (!swiping && dx > touchSlop && abs(dx) > abs(dy) * 1.5f) {
                     swiping = true
                     horizontal = true
                 }
                 if (horizontal) return true
             }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(longPressCheck)
+                downPosition = -1
+            }
         }
         return super.onInterceptTouchEvent(ev)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val a = ev.actionMasked
+        if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE || a == MotionEvent.ACTION_UP) {
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun itemAt(x: Float, y: Float): NoteCardView? {
@@ -67,6 +112,20 @@ class NotesListView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
+                if (dragMode) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    onDragMove?.invoke(ev.rawX, ev.rawY)
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragMode = false
+                    onDragEnd?.invoke()
+                    return true
+                }
+            }
+            return true
+        }
         if (horizontal && swipeView != null) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {

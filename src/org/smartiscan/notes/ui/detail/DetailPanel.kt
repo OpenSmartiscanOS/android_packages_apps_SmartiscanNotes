@@ -50,6 +50,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         fun onStarChanged(starred: Boolean)
         fun onExitEmpty()
         fun onEditModeChanged(editing: Boolean)
+        fun onRequestCropImage(position: Int, name: String)
     }
 
     var listener: Listener? = null
@@ -64,6 +65,23 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     private val quickBar: QuickInputBar
 
     val paragraphs = mutableListOf<NoteParagraph>()
+
+    // ------------------------------------------------------------ image drag reorder
+    // A11 NotesPicDragController: only IMAGE paragraphs drag (operation-state handle,
+    // ON_SHOW_PRESS), remove disabled. Float bitmap follows the finger, rows reorder
+    // live, list auto-scrolls in the top/bottom 10% zones (drag_scroll_start=0.1).
+    private var dragFloatView: android.widget.ImageView? = null
+    private var dragIndex = -1
+    private var dragGrabOffset = 0f
+    private var dragging = false
+    private val dragScroll = object : Runnable {
+        var delta = 0
+        override fun run() {
+            if (!dragging || delta == 0) return
+            listView.smoothScrollBy(delta, 40)
+            listView.postDelayed(this, 40)
+        }
+    }
     private var adapter: PAdapter
     var noteId: Long = -1L
         private set
@@ -467,6 +485,111 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         enterEdit(index - 1, joinPos)
     }
 
+    /** touch chain from the image operation-state drag handle (rawY-driven). */
+    private fun handleImageDragTouch(position: Int, ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                startImageDrag(position, ev)
+                return true
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (dragging) {
+                    moveImageDrag(ev)
+                    return true
+                }
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                if (dragging) {
+                    endImageDrag()
+                    return true
+                }
+            }
+        }
+        return dragging
+    }
+
+    private fun startImageDrag(position: Int, ev: android.view.MotionEvent) {
+        if (position !in paragraphs.indices || !paragraphs[position].isImage) return
+        // keep the ListView from stealing the stream mid-drag (it would intercept
+        // as soon as the finger passes touchSlop and ACTION_CANCEL the handle)
+        listView.requestDisallowInterceptTouchEvent(true)
+        val rowPos = position + listView.headerViewsCount
+        val row = listView.getChildAt(rowPos - listView.firstVisiblePosition) ?: return
+        // snapshot the row as the float view (A11 ScaleBitmapDisplayer)
+        val bmp = android.graphics.Bitmap.createBitmap(row.width, row.height, android.graphics.Bitmap.Config.ARGB_8888)
+        row.draw(android.graphics.Canvas(bmp))
+        syncFromViews()
+        dragging = true
+        dragIndex = position
+        val rowLoc = IntArray(2).also { row.getLocationOnScreen(it) }
+        dragGrabOffset = ev.rawY - rowLoc[1]
+        val panelLoc = IntArray(2).also { getLocationOnScreen(it) }
+        val iv = android.widget.ImageView(context)
+        iv.setImageBitmap(bmp)
+        iv.alpha = 0.92f
+        addView(iv, FrameLayout.LayoutParams(row.width, row.height))
+        iv.translationX = (rowLoc[0] - panelLoc[0]).toFloat()
+        iv.translationY = rowLoc[1] - panelLoc[1] + (ev.rawY - rowLoc[1]) - dragGrabOffset
+        dragFloatView = iv
+        row.alpha = 0.35f
+    }
+
+    private fun moveImageDrag(ev: android.view.MotionEvent) {
+        val iv = dragFloatView ?: return
+        val panelLoc = IntArray(2).also { getLocationOnScreen(it) }
+        iv.translationY = ev.rawY - panelLoc[1] - dragGrabOffset
+        // reorder live when the finger crosses into another row
+        val lvLoc = IntArray(2).also { listView.getLocationOnScreen(it) }
+        val inListY = (ev.rawY - lvLoc[1]).toInt()
+        val inListX = listView.width / 2
+        val hit = listView.pointToPosition(inListX, inListY) - listView.headerViewsCount
+        if (hit in paragraphs.indices && hit != dragIndex && dragging) {
+            val item = paragraphs.removeAt(dragIndex)
+            paragraphs.add(hit, item)
+            dragIndex = hit
+            dirty = true
+            adapter.notifyDataSetChanged()
+        }
+        // edge auto-scroll: top/bottom 10% zones (A11 drag_scroll_start=0.1)
+        val zone = (listView.height * 0.1f).toInt().coerceAtLeast(1)
+        dragScroll.delta = when {
+            inListY < zone -> -listView.height / 12
+            inListY > listView.height - zone -> listView.height / 12
+            else -> 0
+        }
+        listView.removeCallbacks(dragScroll)
+        if (dragScroll.delta != 0) listView.post(dragScroll)
+    }
+
+    fun isDraggingImage(): Boolean = dragging
+
+    /** crop result: bitmap replaced the file in place — update the tag size. */
+    fun onImageCropped(position: Int, w: Int, h: Int) {
+        val p = paragraphs.getOrNull(position) ?: return
+        val img = p.image ?: return
+        p.image = img.copy(width = w, height = h)
+        dirty = true
+        adapter.notifyDataSetChanged()
+        updateCount()
+    }
+
+    private fun endImageDrag() {
+        listView.requestDisallowInterceptTouchEvent(false)
+        dragging = false
+        dragScroll.delta = 0
+        listView.removeCallbacks(dragScroll)
+        // defer the removal+rebind: running them inside the touch dispatch reenters
+        // layout and races FrameLayout's child iteration (NPE crash on drop)
+        val iv = dragFloatView
+        dragFloatView = null
+        dragIndex = -1
+        post {
+            if (iv != null) removeView(iv)
+            adapter.notifyDataSetChanged()
+            updateCount()
+        }
+    }
+
     // ------------------------------------------------------------ quick actions
 
     private fun handleQuickAction(action: Int) {
@@ -766,6 +889,11 @@ class DetailPanel(context: Context) : FrameLayout(context) {
             paragraphs[position].checked = checked
             dirty = true
             adapter.notifyDataSetChanged()
+        }
+        row.onImageDragTouch = { ev -> handleImageDragTouch(position, ev) }
+        row.onEditImage = {
+            val img = paragraphs.getOrNull(position)?.image
+            if (img != null) listener?.onRequestCropImage(position, img.name)
         }
         row.onDeleteImage = {
             paragraphs.removeAt(position)

@@ -127,6 +127,9 @@
             android:exported="false"
             android:theme="@style/NotesTheme" />
             <activity
+            android:name=".ui.detail.CropImageActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.detail.ImagePreviewActivity"
             android:exported="false"
             android:theme="@style/NotesTheme" />

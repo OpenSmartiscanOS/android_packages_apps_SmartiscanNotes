@@ -39,6 +39,7 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
     var onDeleteImage: (() -> Unit)? = null
     var onEditImage: (() -> Unit)? = null
     var onOpenImage: (() -> Unit)? = null
+    var onImageDragTouch: ((android.view.MotionEvent) -> Boolean)? = null
     var onConvertToList: (() -> Unit)? = null
     var onSelChanged: ((Int, Int) -> Unit)? = null
     var markdownMode = false
@@ -57,6 +58,7 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
     private var binding = false
 
     fun bind(p: NoteParagraph, editMode: Boolean) {
+        alpha = 1f
         binding = true
         removeAllViews()
         if (p.isImage) {
@@ -67,6 +69,7 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
             iv.onDeleteImage = { onDeleteImage?.invoke() }
             iv.onEditImage = { onEditImage?.invoke() }
             iv.onOpenImage = { onOpenImage?.invoke() }
+            iv.onDragHandleTouch = { ev -> onImageDragTouch?.invoke(ev) == true }
             iv.onDescribeChanged = { desc ->
                 p.image = p.image?.copy(describe = desc)
                 onTextChanged?.invoke()

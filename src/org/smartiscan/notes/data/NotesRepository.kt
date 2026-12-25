@@ -343,6 +343,39 @@ object NotesRepository {
         }
     }
 
+    /** drag-reorder write-back: moves noteId directly BEFORE beforeId in the global
+     *  pos ordering (null = end). The global sequence is rewritten densely so the
+     *  relative order of everything else — including other folders' interleaving —
+     *  is preserved exactly. */
+    fun repositionNote(context: Context, noteId: Long, beforeId: Long?) {
+        val rows = mutableListOf<Pair<Long, Long>>() // noteId to pos
+        context.contentResolver.query(
+            Uri.parse(NotesContract.URI_NOTES_POS), arrayOf("notesId", "pos"),
+            null, null, "pos DESC"
+        )?.use { c ->
+            while (c.moveToNext()) rows.add(c.getLong(0) to c.getLong(1))
+        }
+        val order = rows.map { it.first }.toMutableList()
+        if (noteId !in order) return
+        order.remove(noteId)
+        val insertAt = if (beforeId != null && beforeId in order) order.indexOf(beforeId) else order.size
+        order.add(insertAt, noteId)
+        val ops = ArrayList<android.content.ContentProviderOperation>()
+        val total = order.size
+        order.forEachIndexed { index, id ->
+            val pos = total - index // first item gets the highest pos (ordering is pos DESC)
+            ops.add(android.content.ContentProviderOperation.newUpdate(Uri.parse(NotesContract.URI_NOTES_POS))
+                .withSelection("notesId = $id", null)
+                .withValue("pos", pos)
+                .build())
+        }
+        try {
+            context.contentResolver.applyBatch(NotesContract.AUTHORITY, ops)
+        } catch (e: Exception) {
+            // best-effort reorder; a failed batch leaves positions unchanged
+        }
+    }
+
     // ------------------------------------------------------------------ folder operations
 
     const val FOLDER_ERROR_NONE = 0

@@ -41,6 +41,7 @@ class ImageParagraphView(context: Context) : RelativeLayout(context) {
     var onDeleteImage: (() -> Unit)? = null
     var onEditImage: (() -> Unit)? = null
     var onOpenImage: (() -> Unit)? = null
+    var onDragHandleTouch: ((android.view.MotionEvent) -> Boolean)? = null
     var onDescribeChanged: ((String) -> Unit)? = null
 
     init {
@@ -102,13 +103,14 @@ class ImageParagraphView(context: Context) : RelativeLayout(context) {
         addView(operators, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         applyTheme()
 
+        dragBtn.setOnTouchListener { _, ev -> onDragHandleTouch?.invoke(ev) == true }
         deleteBtn.setOnClickListener { onDeleteImage?.invoke() }
         editImgBtn.setOnClickListener { onEditImage?.invoke() }
         editDesBtn.setOnClickListener {
             describe.visibility = VISIBLE
             describe.requestFocus()
         }
-        image.setOnClickListener { onOpenImage?.invoke() }
+        image.setOnClickListener { if (!inEditMode) onOpenImage?.invoke() }
         describe.setOnFocusChangeListener { _, hasFocus ->
             if (!hasFocus) onDescribeChanged?.invoke(describe.text.toString())
         }
@@ -121,7 +123,10 @@ class ImageParagraphView(context: Context) : RelativeLayout(context) {
         dragBtn.setImageDrawable(Theme.drawable(context, "app.notes.detail.image_move"))
     }
 
+    private var inEditMode = false
+
     fun bind(tag: ImageTag.Parsed, editMode: Boolean) {
+        inEditMode = editMode
         operators.visibility = if (editMode) VISIBLE else GONE
         val file = File(NoteImageStore.attachDir(context), tag.name)
         if (file.exists()) {

@@ -40,6 +40,14 @@ class NotesListAdapter(
 
     fun entries(): List<NotesRepository.NoteEntry> = entries
 
+    /** live reorder during drag — positions are written back on drop. */
+    fun moveItem(from: Int, to: Int) {
+        if (from == to || from !in entries.indices || to !in entries.indices) return
+        val e = entries.removeAt(from)
+        entries.add(to, e)
+        notifyDataSetChanged()
+    }
+
     override fun getCount() = entries.size
     override fun getItem(position: Int) = entries[position]
     override fun getItemId(position: Int) = entries[position].id
