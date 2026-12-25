@@ -49,6 +49,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         fun onRequestFormatMode()
         fun onStarChanged(starred: Boolean)
         fun onExitEmpty()
+        fun onEditModeChanged(editing: Boolean)
     }
 
     var listener: Listener? = null
@@ -190,9 +191,10 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         setOnApplyWindowInsetsListener { _, insets ->
             val ime = insets.getInsets(android.view.WindowInsets.Type.ime())
             val nav = insets.getInsets(android.view.WindowInsets.Type.navigationBars())
+            onImeVisibilityChanged(insets.isVisible(android.view.WindowInsets.Type.ime()))
             val bottom = (ime.bottom - nav.bottom).coerceAtLeast(0)
             val lp = quickBar.layoutParams as LayoutParams
-            val target = if (quickBar.visibility == VISIBLE) bottom + nav.bottom else nav.bottom
+            val target = if (quickBar.visibility == VISIBLE) bottom + nav.bottom else 0
             if (lp.bottomMargin != target) {
                 lp.bottomMargin = target
                 quickBar.layoutParams = lp
@@ -266,6 +268,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
 
     fun enterEdit(paragraphIndex: Int, cursor: Int = -1) {
         editMode = true
+        listener?.onEditModeChanged(true)
         adapter.notifyDataSetChanged()
         updateQuickBarVisibility()
         listView.post {
@@ -279,15 +282,26 @@ class DetailPanel(context: Context) : FrameLayout(context) {
 
     fun exitEdit() {
         editMode = false
+        listener?.onEditModeChanged(false)
         adapter.notifyDataSetChanged()
         updateQuickBarVisibility()
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(windowToken, 0)
     }
 
+    private var imeVisible = false
+
     private fun updateQuickBarVisibility() {
-        val vis = editMode && formattingMode != 0
+        val vis = editMode && formattingMode != 0 && imeVisible
         quickBar.visibility = if (vis) VISIBLE else GONE
+    }
+
+    /** called by NotesActivity's inset listener when the IME visibility changes. */
+    fun onImeVisibilityChanged(visible: Boolean) {
+        if (visible != imeVisible) {
+            imeVisible = visible
+            updateQuickBarVisibility()
+        }
     }
 
     private fun findTextView(index: Int): TextParagraphView? {

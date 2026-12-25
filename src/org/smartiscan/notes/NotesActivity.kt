@@ -66,6 +66,8 @@ class NotesActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback)
 
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -137,7 +139,7 @@ class NotesActivity : Activity() {
                 startActivity(Intent(this@NotesActivity, SettingsActivity::class.java))
             }
             override fun onBackClick() {
-                onBackPressed()
+                handleBack()
             }
             override fun onTitleClick() {
                 if (state == STATE_LIST) showFolderPopup()
@@ -145,7 +147,15 @@ class NotesActivity : Activity() {
             override fun onNewNoteClick() {
                 createNote()
             }
-            override fun onDeleteClick() {}
+            override fun onDeleteClick() {
+                if (state == STATE_DETAIL || state == STATE_EDIT) {
+                    val id = openNoteId
+                    worker.execute {
+                        NotesRepository.moveNoteToTrash(this@NotesActivity, id)
+                        main.post { leaveDetail() }
+                    }
+                }
+            }
             override fun onRestoreClick() {}
             override fun onShareClick() {
                 showShareMenu()
@@ -153,7 +163,7 @@ class NotesActivity : Activity() {
             override fun onBoomClick(anchor: View) {
                 TipToastPending("大爆炸暂不可用")
             }
-            override fun onDoneClick() {}
+            override fun onDoneClick() { detailPanel?.exitEdit() }
             override fun onInsertImageClick() {
                 if (state == STATE_DETAIL || state == STATE_EDIT) {
                     startActivityForResult(
@@ -481,6 +491,9 @@ class NotesActivity : Activity() {
             }
             override fun onStarChanged(starred: Boolean) {}
             override fun onExitEmpty() {}
+            override fun onEditModeChanged(editing: Boolean) {
+                actionBar.enterState(if (editing) 3 else 2, folderId == NotesContract.FOLDER_RECYCLE_BIN)
+            }
         }
         detailView = panel
         detailPanel = panel
@@ -491,29 +504,25 @@ class NotesActivity : Activity() {
             main.post {
                 if (note != null) {
                     panel.bindNote(note, folderTitle)
-                    actionBar.enterState(3, folderId == NotesContract.FOLDER_RECYCLE_BIN)
+                    actionBar.enterState(if (edit) 3 else 2, folderId == NotesContract.FOLDER_RECYCLE_BIN)
                     if (edit) panel.enterEdit(0, 0)
                 }
             }
         }
     }
 
-    override fun onBackPressed() {
-        if (searchBar != null) {
-            exitSearchMode()
-            return
-        }
-        if (state == STATE_DETAIL || state == STATE_EDIT) {
-            val panel = detailPanel
-            if (panel != null && panel.editMode) {
-                panel.exitEdit()
-                return
+    private fun handleBack() {
+        when {
+            searchBar != null -> exitSearchMode()
+            state == STATE_DETAIL || state == STATE_EDIT -> {
+                val panel = detailPanel
+                if (panel != null && panel.editMode) panel.exitEdit() else leaveDetail()
             }
-            leaveDetail()
-            return
+            else -> finish()
         }
-        super.onBackPressed()
     }
+
+    private val backCallback = android.window.OnBackInvokedCallback { handleBack() }
 
     private fun leaveDetail() {
         val panel = detailPanel

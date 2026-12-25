@@ -307,6 +307,33 @@ class SelfTest : BroadcastReceiver() {
                 back[2].second.content?.contains("Notes_x.jpg") == true
             check("rtf.roundtrip", rtfOk, "json=$json")
 
+            // 36. markdown round-trip: title level, list, quote, todo, bold, centered
+            run {
+                val md = "# 大标题\n- 列表项\n> 引用行\n- [x] 已完成\n普通 **粗体** 文本\n[居中行]"
+                val paras = org.smartiscan.notes.model.NoteParagraph.parseMarkdown(md)
+                check("md.parse.count", paras.size == 6, "n=${paras.size}")
+                check("md.parse.title", paras[0].type == org.smartiscan.notes.model.RtfStyle.TYPE_TITLE && paras[0].text == "大标题" && paras[0].level == 1)
+                check("md.parse.list", paras[1].type == org.smartiscan.notes.model.RtfStyle.TYPE_LIST && paras[1].text == "列表项")
+                check("md.parse.quote", paras[2].type == org.smartiscan.notes.model.RtfStyle.TYPE_QUOTE && paras[2].text == "引用行")
+                check("md.parse.todo", paras[3].type == org.smartiscan.notes.model.RtfStyle.TYPE_TODO && paras[3].checked && paras[3].text == "已完成")
+                check("md.parse.bold", paras[4].bold.size == 1 && paras[4].text == "普通 粗体 文本",
+                    "text=${paras[4].text} bold=${paras[4].bold.map { it.start to it.length }}")
+                check("md.parse.center", paras[5].centered && paras[5].text == "居中行")
+                val ser = org.smartiscan.notes.model.NoteParagraph.serializeMarkdown(paras)
+                val reparsed = org.smartiscan.notes.model.NoteParagraph.parseMarkdown(ser)
+                check("md.roundtrip.types", reparsed.map { it.type } == paras.map { it.type }, "ser=$ser")
+                check("md.roundtrip.texts", reparsed.map { it.text } == paras.map { it.text })
+                check("md.roundtrip.bold", reparsed[4].bold.size == 1)
+            }
+
+            // 37. markdown image inline: tag inside a line becomes its own paragraph
+            run {
+                val imgTag2 = ImageTag.build(10, 20, "", "Notes_x.jpg")
+                val md2 = "前文$imgTag2\n后文"
+                val paras2 = org.smartiscan.notes.model.NoteParagraph.parseMarkdown(md2)
+                check("md.image.split", paras2.any { it.isImage } && paras2.size >= 2, "n=${paras2.size}")
+            }
+
             Log.i(TAG, "SELFTEST END pass=$passes fail=$failures")
         }
 

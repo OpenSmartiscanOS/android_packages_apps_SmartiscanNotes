@@ -15,13 +15,16 @@
  */
 package org.smartiscan.notes.model
 
+import org.smartiscan.notes.NotesContract
+
 class NoteParagraph(
     var type: Int,
     var text: String,
     var image: ImageTag.Parsed? = null,
     val bold: MutableList<RtfStyle.NoteRange> = mutableListOf(),
     var centered: Boolean = false,
-    var checked: Boolean = false
+    var checked: Boolean = false,
+    var level: Int = 1
 ) {
     val isImage: Boolean get() = type == RtfStyle.TYPE_IMAGE
 
@@ -68,6 +71,130 @@ class NoteParagraph(
             }
             if (out.isEmpty()) out.add(NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
             return out
+        }
+
+        /** Markdown subset parsing (spec §7.5): the detail text itself carries the
+         *  markdown syntax; each line becomes one paragraph. Image tags still use
+         *  the <image> form inline. Returns paragraphs with type/centered/bold/level. */
+        fun parseMarkdown(detail: String?): MutableList<NoteParagraph> {
+            val src = detail ?: ""
+            if (src.isEmpty()) return mutableListOf(NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
+            val out = mutableListOf<NoteParagraph>()
+            // split into segments: image tags break lines just like they do in RTF mode
+            val lines = src.split("\n".toRegex()).toMutableList()
+            for (rawLine in lines) {
+                // inline image tags split the line further
+                val segments = ArrayList<Any>() // String or ImageTag.Parsed
+                var rest = rawLine
+                while (true) {
+                    val m = NotesContract.IMAGE_TAG_REGEX.find(rest) ?: break
+                    if (m.range.first > 0) segments.add(rest.substring(0, m.range.first))
+                    ImageTag.parse(m.value)?.let { segments.add(it) }
+                    rest = rest.substring(m.range.last + 1)
+                }
+                if (rest.isNotEmpty() || segments.isEmpty()) segments.add(rest)
+                for ((si, seg) in segments.withIndex()) {
+                    if (seg is ImageTag.Parsed) {
+                        out.add(NoteParagraph(RtfStyle.TYPE_IMAGE, "", seg))
+                        continue
+                    }
+                    var line = seg as String
+                    if (line.isEmpty() && segments.size > 1) continue
+                    out.add(parseMarkdownLine(line))
+                }
+            }
+            if (out.isEmpty()) out.add(NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
+            return out
+        }
+
+        private fun parseMarkdownLine(rawLine: String): NoteParagraph {
+            var line = rawLine.trimStart()
+            var type = RtfStyle.TYPE_NORMAL
+            var centered = false
+            var level = 1
+            var checked = false
+
+            // centered wrapper [...] — outermost, may wrap bold or title
+            if (line.startsWith("[") && line.endsWith("]") && line.length > 2 &&
+                !line.startsWith("[ ]") && !line.startsWith("[x]") && !line.startsWith("[X]")) {
+                centered = true
+                line = line.substring(1, line.length - 1)
+            }
+            // title marks consume leading #s
+            var hashes = 0
+            while (hashes < line.length && line[hashes] == '#') hashes++
+            if (hashes in 1..3) {
+                type = RtfStyle.TYPE_TITLE
+                level = hashes
+                line = line.substring(hashes).trimStart()
+            } else if (line.startsWith(">")) {
+                type = RtfStyle.TYPE_QUOTE
+                line = line.substring(1).trimStart()
+                // quote-list combination keeps quote type with list semantics merged;
+                // A11 maps >- / >* / >+ to quoted list items — represented as quote here
+                if (line.startsWith("- ") || line.startsWith("* ") || line.startsWith("+ ")) {
+                    line = line.substring(2)
+                }
+            } else if (line.startsWith("- ") || line.startsWith("* ") || line.startsWith("+ ")) {
+                type = RtfStyle.TYPE_LIST
+                line = line.substring(2)
+                // to-do boxes - [ ] / - [x]
+                if (line.startsWith("[ ]")) { type = RtfStyle.TYPE_TODO; checked = false; line = line.substring(3).trimStart() }
+                else if (line.startsWith("[x]") || line.startsWith("[X]")) { type = RtfStyle.TYPE_TODO; checked = true; line = line.substring(3).trimStart() }
+            } else if (line.matches(Regex("^\\d+\\.\\s.*"))) {
+                type = RtfStyle.TYPE_LIST
+                line = line.replaceFirst(Regex("^\\d+\\.\\s"), "")
+            }
+
+            // inline bold **...** (legacy __ normalized at write time)
+            val bold = mutableListOf<RtfStyle.NoteRange>()
+            val sb = StringBuilder()
+            var i = 0
+            while (i < line.length) {
+                val open = line.indexOf("**", i)
+                if (open < 0) { sb.append(line.substring(i)); break }
+                val close = line.indexOf("**", open + 2)
+                if (close < 0) { sb.append(line.substring(i)); break }
+                sb.append(line.substring(i, open))
+                val boldStart = sb.length
+                sb.append(line.substring(open + 2, close))
+                bold.add(RtfStyle.NoteRange(boldStart, close - open - 2))
+                i = close + 2
+            }
+            return NoteParagraph(type, sb.toString(), null, bold, centered, checked, level)
+        }
+
+        /** serialize paragraphs back to markdown text (spec §7.5 write side). */
+        fun serializeMarkdown(paragraphs: List<NoteParagraph>): String {
+            val sb = StringBuilder()
+            for ((i, p) in paragraphs.withIndex()) {
+                if (p.isImage) {
+                    sb.append(p.image?.let { ImageTag.build(it.width, it.height, it.describe, it.name) } ?: "")
+                } else {
+                    var body = p.text
+                    // inline bold reconstruction, back to front
+                    for (r in p.bold.sortedByDescending { it.start }) {
+                        val st = r.start.coerceIn(0, body.length)
+                        val en = (r.start + r.length).coerceIn(0, body.length)
+                        if (st < en) {
+                            body = body.substring(0, en) + "**" + body.substring(en)
+                            body = body.substring(0, st) + "**" + body.substring(st)
+                        }
+                    }
+                    val mark = when (p.type) {
+                        RtfStyle.TYPE_TITLE -> "#".repeat(p.level.coerceIn(1, 3)) + " "
+                        RtfStyle.TYPE_LIST -> "- "
+                        RtfStyle.TYPE_QUOTE -> "> "
+                        RtfStyle.TYPE_TODO -> "- " + (if (p.checked) "[x] " else "[ ] ")
+                        else -> ""
+                    }
+                    var lineOut = mark + body
+                    if (p.centered) lineOut = "[$lineOut]"
+                    sb.append(lineOut)
+                }
+                if (i + 1 < paragraphs.size) sb.append('\n')
+            }
+            return sb.toString()
         }
 
         /** serialize back to (detail, rtf_style) exactly as A11 generates them. */
