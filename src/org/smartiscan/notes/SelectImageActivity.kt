@@ -43,6 +43,7 @@ class SelectImageActivity : Activity() {
     companion object {
         const val EXTRA_RESULT_URI = "org.smartiscan.notes.extra.SELECTED_IMAGE_URI"
         private const val REQ_PERMISSION = 41
+        private const val CELL_IMAGE_ID = 0x7f0a0001
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -140,6 +141,7 @@ class SelectImageActivity : Activity() {
 
     private fun dp2px(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
 
+
     private inner class ImgAdapter : BaseAdapter() {
         override fun getCount() = images.size
         override fun getItem(position: Int) = images[position]
@@ -148,7 +150,7 @@ class SelectImageActivity : Activity() {
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             val cell = (convertView as? FrameLayout) ?: FrameLayout(this@SelectImageActivity).apply {
                 val iv = ImageView(this@SelectImageActivity).apply {
-                    tag = "img"
+                    id = CELL_IMAGE_ID
                     scaleType = ImageView.ScaleType.CENTER_CROP
                 }
                 addView(iv, FrameLayout.LayoutParams(
@@ -156,7 +158,7 @@ class SelectImageActivity : Activity() {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, grid.columnWidth)
             }
-            val iv = cell.findViewWithTag<ImageView>("img")
+            val iv = cell.findViewById<ImageView>(CELL_IMAGE_ID)
             iv.setImageBitmap(null)
             val uri = images[position].second
             iv.tag = uri.toString()

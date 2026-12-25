@@ -81,6 +81,12 @@ class TextParagraphView(context: Context) : EditText(
                 spanned.setSpan(StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
+        // A11: a checked to-do row renders struck-through and dimmed
+        if (p.type == RtfStyle.TYPE_TODO && p.checked && spanned.isNotEmpty()) {
+            spanned.setSpan(android.text.style.StrikethroughSpan(), 0, spanned.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
+        }
         setText(spanned)
     }
 

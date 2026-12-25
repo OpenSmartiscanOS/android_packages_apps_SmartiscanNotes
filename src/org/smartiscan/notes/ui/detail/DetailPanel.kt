@@ -83,6 +83,25 @@ class DetailPanel(context: Context) : FrameLayout(context) {
             divider = null
             selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             overScrollMode = OVER_SCROLL_ALWAYS
+            // A11: tapping the empty stationery below the content enters editing
+            // with the cursor at the end of the last paragraph
+            setOnTouchListener { _, ev ->
+                if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN && !editMode) {
+                    val y = ev.y.toInt()
+                    var covered = false
+                    for (i in 0 until childCount) {
+                        val ch = getChildAt(i)
+                        if (y >= ch.top && y <= ch.bottom) { covered = true; break }
+                    }
+                    if (!covered) {
+                        post {
+                            if (paragraphs.isEmpty()) paragraphs.add(NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
+                            enterEdit(paragraphs.size - 1, -1)
+                        }
+                    }
+                }
+                false
+            }
         }
         headerView = RelativeLayout(context).apply {
             minimumHeight = Design.px(context, Dimen.DETAIL_HEADER_HEIGHT)
@@ -190,6 +209,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         noteId = entry.id
         folderTitle = folderName
         formattingMode = entry.formatMode
+        quickBar.setFormatMode(entry.formatMode)
         modifyTime = entry.modifyTime
         paragraphs.clear()
         paragraphs.addAll(NoteParagraph.parse(entry.detail, entry.rtfStyle))
@@ -523,6 +543,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         row.onTodoToggle = { checked ->
             paragraphs[position].checked = checked
             dirty = true
+            adapter.notifyDataSetChanged()
         }
         row.onDeleteImage = {
             paragraphs.removeAt(position)

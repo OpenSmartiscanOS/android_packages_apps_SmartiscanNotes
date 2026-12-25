@@ -36,7 +36,7 @@ class QuickInputBar(context: Context) : LinearLayout(context) {
         const val ACTION_TODO = 6
     }
 
-    private data class Btn(val action: Int, val glyph: String, val bgKey: String, val view: TextView)
+    private data class Btn(val action: Int, val glyph: String, val bgKey: String, val iconKey: String, val view: TextView)
 
     private val buttons = ArrayList<Btn>()
 
@@ -47,18 +47,18 @@ class QuickInputBar(context: Context) : LinearLayout(context) {
         // A11 markdown-variant labels used for both modes' first skin; the RTF skin
         // swaps glyph+background — stage 3b keeps the unified look, exact dual-skin
         // swap arrives with the format-mode dialog work.
-        addButton(ACTION_TITLE, "H", "app.notes.quickbar.md_left")
-        addButton(ACTION_CENTER, "≡", "app.notes.quickbar.md_center")
-        addButton(ACTION_LIST, "☰", "app.notes.quickbar.md_center")
-        addButton(ACTION_BOLD, "B", "app.notes.quickbar.md_center")
-        addButton(ACTION_QUOTE, "❝", "app.notes.quickbar.md_right")
-        addButton(ACTION_TODO, "☑", "app.notes.quickbar.md_right")
+        addButton(ACTION_TITLE, "# 标题", "app.notes.quickbar.md_left", "app.notes.quickbar.header")
+        addButton(ACTION_CENTER, "[ 居中 ]", "app.notes.quickbar.md_center", "app.notes.quickbar.center")
+        addButton(ACTION_LIST, "- 列表", "app.notes.quickbar.md_center", "app.notes.quickbar.list")
+        addButton(ACTION_BOLD, "**粗体**", "app.notes.quickbar.md_center", "app.notes.quickbar.bold")
+        addButton(ACTION_QUOTE, "> 引用", "app.notes.quickbar.md_right", "app.notes.quickbar.quote")
+        addButton(ACTION_TODO, "", "app.notes.quickbar.md_right", "app.notes.quickbar.gtasks")
         applyTheme()
     }
 
     private var consumedByPress = false
 
-    private fun addButton(action: Int, glyph: String, bgKey: String) {
+    private fun addButton(action: Int, glyph: String, bgKey: String, iconKey: String) {
         val tv = TextView(context).apply {
             isClickable = true
             text = glyph
@@ -68,14 +68,35 @@ class QuickInputBar(context: Context) : LinearLayout(context) {
             gravity = Gravity.CENTER
             setOnClickListener { if (!consumedByPress) listener?.onAction(action) }
         }
-        buttons.add(Btn(action, glyph, bgKey, tv))
+        buttons.add(Btn(action, glyph, bgKey, iconKey, tv))
         addView(tv, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
     }
 
+    private var markdownSkin = false
+
+    fun setFormatMode(mode: Int) {
+        markdownSkin = mode == 2
+        applyTheme()
+    }
+
     fun applyTheme() {
-        background = Theme.tiled(context, "app.notes.detail.header_bg")
+        // A11: the bar itself has no heavy background — buttons sit on the stationery
+        background = android.graphics.drawable.ColorDrawable(Color.rgb(0xf5, 0xef, 0xe6))
         for (b in buttons) {
-            b.view.background = Theme.drawable(context, b.bgKey)
+            if (markdownSkin) {
+                b.view.text = b.glyph
+                b.view.background = Theme.drawable(context, b.bgKey)
+                b.view.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null)
+            } else {
+                b.view.text = ""
+                b.view.background = Theme.drawable(context, b.bgKey)
+                val icon = Theme.drawable(context, b.iconKey)
+                if (icon != null) {
+                    val sz = Design.px(context, 60f)
+                    icon.setBounds(0, 0, sz, sz)
+                    b.view.setCompoundDrawables(null, null, null, icon)
+                }
+            }
         }
     }
 }

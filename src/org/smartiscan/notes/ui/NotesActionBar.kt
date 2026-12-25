@@ -177,7 +177,7 @@ class NotesActionBar(context: Context) : RelativeLayout(context) {
         btnDone.visibility = if (edit) VISIBLE else GONE
         btnBoom.visibility = if (list) GONE else VISIBLE
         btnInsertImage.visibility = if (edit && !isRecycleBin) VISIBLE else GONE
-        btnDelete.visibility = if (!list && !isRecycleBin) VISIBLE else GONE
-        btnRestore.visibility = if (!list && isRecycleBin) VISIBLE else GONE
+        btnDelete.visibility = if (browse && !isRecycleBin) VISIBLE else GONE
+        btnRestore.visibility = if (browse && isRecycleBin) VISIBLE else GONE
     }
 }
