@@ -9,4 +9,7 @@
         <item name="android:defaultFocusHighlightEnabled">false</item>
         <item name="android:forceDarkAllowed">false</item>
     </style>
+    <style name="NotesEditor">
+        <item name="android:textCursorDrawable">@drawable/notes_text_cursor</item>
+    </style>
 </resources>

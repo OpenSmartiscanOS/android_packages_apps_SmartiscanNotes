@@ -1,0 +1,226 @@
+/*
+ * Copyright (C) 2026 The Smartiscan Project
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Paper card list item — 1:1 structure of A11 list_notes_item.xml /
+ * PhoneNoteListItemView:
+ *  - root RelativeLayout; z-order: underlay operations first, card layer,
+ *    paperclip LAST so it overlaps the card's left edge at vertical center.
+ *  - card layer (linearlayout_detail): time row (ago + time, 12sp) at top,
+ *    single-line title (16.5sp) at marginTop 38.5dp, star top-right,
+ *    image indicator bottom-right. NO separate summary line — the title IS
+ *    the only content row (verified against ItemDetailInfoViewHolder.bind).
+ *  - horizontal slide is implemented with the card layer's scrollX exactly
+ *    like A11 (not translationX); the clip swaps note_item_clip_normal ->
+ *    note_item_clip_up while the underlay is open.
+ */
+package org.smartiscan.notes.ui.list
+
+import android.content.Context
+import android.graphics.Color
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.RelativeLayout
+import android.widget.TextView
+import org.smartiscan.notes.data.NotesRepository
+import org.smartiscan.notes.model.NoteTime
+import org.smartiscan.notes.ui.Dimen
+import org.smartiscan.notes.ui.Theme
+import org.smartiscan.ui.Design
+
+class NoteCardView(context: Context) : RelativeLayout(context) {
+
+    val underlay: RelativeLayout
+    val scrollHandle: android.widget.FrameLayout
+    val card: RelativeLayout
+    private val clip: ImageView
+    private val agoView: TextView
+    private val timeView: TextView
+    private val titleView: TextView
+    private val starView: ImageView
+    private val imageIndicator: ImageView
+    private val deleteButton: TextView
+    private val binOpsLayout: LinearLayout
+
+    var onDeleteClick: ((Long) -> Unit)? = null
+    var onRestoreClick: ((Long) -> Unit)? = null
+    var onStarToggle: ((Long, Boolean) -> Unit)? = null
+    private var noteId: Long = -1
+    private var starred = false
+
+    init {
+        // ---- layer 1: underlay operations (revealed by sliding the card left)
+        underlay = RelativeLayout(context).apply {
+            visibility = GONE
+        }
+        deleteButton = TextView(context).apply {
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER_VERTICAL
+            text = "删除"
+            setShadowLayer(0.1f, 0f, -2f, Color.parseColor("#aa5a51"))
+        }
+        binOpsLayout = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = GONE
+            background = Theme.drawable(context, "app.notes.list.slider_restore")
+        }
+        underlay.addView(deleteButton, RelativeLayout.LayoutParams(
+            Design.px(context, Dimen.SLIDER_DELETE_WIDTH),
+            LayoutParams.WRAP_CONTENT
+        ).apply {
+            addRule(CENTER_VERTICAL)
+            marginStart = Design.px(context, Dimen.SLIDER_DELETE_MARGIN_LEFT)
+        })
+        underlay.addView(binOpsLayout, RelativeLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT
+        ).apply {
+            addRule(CENTER_VERTICAL)
+            marginStart = Design.px(context, Dimen.SLIDER_DELETE_MARGIN_LEFT)
+        })
+        addView(underlay, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+
+        // ---- layer 2: the paper card
+        card = RelativeLayout(context)
+        // time row
+        val timeRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            id = generateViewId()
+        }
+        agoView = TextView(context).apply {
+            textSize = 12f
+            setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
+            setSingleLine()
+        }
+        timeView = TextView(context).apply {
+            textSize = 12f
+            setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
+            setSingleLine()
+        }
+        timeRow.addView(agoView)
+        timeRow.addView(timeView)
+        card.addView(timeRow, RelativeLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, Design.px(context, Dimen.ITEM_TIME_HEIGHT)
+        ).apply {
+            topMargin = Design.px(context, Dimen.ITEM_CONTENT_PADDING_TOP)
+            marginStart = Design.px(context, Dimen.ITEM_CONTENT_PADDING_LEFT)
+        })
+
+        titleView = TextView(context).apply {
+            textSize = 16.5f
+            setTextColor(Color.rgb(0x6e, 0x48, 0x2f))
+            setSingleLine()
+            ellipsize = TextUtils.TruncateAt.END
+            setLineSpacing(Design.px(context, Dimen.ITEM_SUMMARY_LINESPACE).toFloat(), 1f)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        card.addView(titleView, RelativeLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = Design.px(context, Dimen.ITEM_SUMMARY_MARGIN_TOP)
+        })
+
+        starView = ImageView(context)
+        card.addView(starView, RelativeLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT
+        ).apply {
+            addRule(ALIGN_PARENT_TOP)
+            addRule(ALIGN_PARENT_RIGHT)
+        })
+
+        imageIndicator = ImageView(context)
+        card.addView(imageIndicator, RelativeLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT
+        ).apply {
+            addRule(ALIGN_PARENT_RIGHT)
+            addRule(ALIGN_PARENT_BOTTOM)
+        })
+
+        scrollHandle = android.widget.FrameLayout(context)
+        scrollHandle.addView(card, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+        ))
+        addView(scrollHandle, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        // ---- layer 3: paperclip, left edge, vertically centered over the card
+        clip = ImageView(context)
+        addView(clip, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            addRule(CENTER_VERTICAL)
+        })
+
+        applyTheme()
+    }
+
+    fun applyTheme() {
+        card.background = Theme.drawable(context, "app.notes.list.item_bg")
+        clip.background = Theme.drawable(context, "app.notes.list.clip")
+        starView.setImageDrawable(Theme.drawable(context, "app.notes.list.star"))
+        imageIndicator.setImageDrawable(Theme.drawable(context, "app.notes.list.image_icon"))
+        deleteButton.background = Theme.drawable(context, "app.notes.list.slider_delete")
+    }
+
+    fun bind(note: NotesRepository.NoteEntry, inRecycleBin: Boolean) {
+        noteId = note.id
+        starred = note.favorite
+        // time row: "ago " + time (A11: two adjacent TextViews)
+        agoView.text = NoteTime.buildAgoText(context, note.modifyTime) + " "
+        timeView.text = NoteTime.buildListTime(context, note.modifyTime)
+        titleView.text = note.title ?: ""
+        val padL = Design.px(context, Dimen.ITEM_CONTENT_PADDING_LEFT)
+        val hasPic = !note.thumbPic.isNullOrEmpty()
+        val padR = Design.px(context,
+            if (hasPic) Dimen.ITEM_SUMMARY_PADDING_RIGHT_PIC else Dimen.ITEM_SUMMARY_PADDING_RIGHT_NOPIC)
+        titleView.setPadding(padL, 0, padR, 0)
+        imageIndicator.visibility = if (hasPic) VISIBLE else INVISIBLE
+        starView.visibility = if (inRecycleBin) GONE else VISIBLE
+        updateStarIcon()
+        starView.setOnClickListener {
+            val next = !starred
+            starred = next
+            updateStarIcon()
+            onStarToggle?.invoke(noteId, next)
+        }
+        deleteButton.visibility = if (inRecycleBin) GONE else VISIBLE
+        binOpsLayout.visibility = if (inRecycleBin) VISIBLE else GONE
+        if (inRecycleBin && binOpsLayout.childCount == 0) buildBinOps()
+        deleteButton.setOnClickListener { onDeleteClick?.invoke(noteId) }
+    }
+
+    private fun buildBinOps() {
+        val restore = ImageView(context).apply {
+            setImageDrawable(Theme.drawable(context, "app.notes.list.slider_ic_restore"))
+            val p = Design.px(context, Dimen.SLIDER_RESTORE_PADDING)
+            setPadding(0, 0, p, 0)
+            setOnClickListener { onRestoreClick?.invoke(noteId) }
+        }
+        val sep = ImageView(context).apply {
+            setImageDrawable(Theme.drawable(context, "app.notes.list.slider_sep"))
+        }
+        val del = ImageView(context).apply {
+            setImageDrawable(Theme.drawable(context, "app.notes.list.slider_ic_complete"))
+            val p = Design.px(context, Dimen.SLIDER_RESTORE_PADDING)
+            setPadding(p, 0, 0, 0)
+            setOnClickListener { onDeleteClick?.invoke(noteId) }
+        }
+        binOpsLayout.removeAllViews()
+        binOpsLayout.addView(restore)
+        binOpsLayout.addView(sep)
+        binOpsLayout.addView(del)
+    }
+
+    private fun updateStarIcon() {
+        starView.alpha = if (starred) 1.0f else 0.35f
+    }
+
+    /** A11 changePaperclipState: clip_up while the underlay is open. */
+    fun setUnderlayVisible(visible: Boolean) {
+        underlay.visibility = if (visible) VISIBLE else GONE
+        clip.background = Theme.drawable(context,
+            if (visible) "app.notes.list.clip_up" else "app.notes.list.clip")
+    }
+}

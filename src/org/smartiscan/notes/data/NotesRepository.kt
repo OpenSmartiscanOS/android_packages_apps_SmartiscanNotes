@@ -218,6 +218,36 @@ object NotesRepository {
         )
     }
 
+
+    /** A11 save chain for editor content writes: detail + rtf_style + regenerated title +
+     *  thumb_pic + modify/edit timestamps, then updatePositionToMax (note floats to top). */
+    fun updateNoteContent(context: Context, id: Long, detail: String, rtfStyle: String, formatMode: Int) {
+        var title = DetailText.generateTitle(detail)
+        if (title.isEmpty() && DetailText.hasImage(detail)) {
+            title = context.getString(org.smartiscan.notes.R.string.image_note)
+        }
+        val now = System.currentTimeMillis()
+        val v = ContentValues().apply {
+            put(NF.DETAIL, detail)
+            put(NF.RTF_STYLE, rtfStyle)
+            put(NF.TITLE, title)
+            put(NF.THUMB_PIC, if (detail.isEmpty()) "" else org.smartiscan.notes.model.ImageTag.firstImageName(detail) ?: "")
+            put(NF.FORMAT_MODE, formatMode)
+            put(NF.MARKDOWN, if (formatMode == NotesContract.FORMAT_MARKDOWN) 1 else 0)
+            put(NF.MODIFY_TIME, now)
+            put(NF.EDIT_TIME, now)
+        }
+        updateNote(context, id, v)
+        val folderId = queryNoteById(context, id)?.folderId ?: NotesContract.FOLDER_ALL
+        updatePositionToMax(context, id, folderId)
+    }
+
+    /** delete the note row entirely (empty-note exit behavior). */
+    fun deleteNoteRow(context: Context, id: Long) {
+        context.contentResolver.delete(
+            Uri.parse(NotesContract.URI_NOTES), "_id = $id", null)
+    }
+
     /** A11 starNote: favorite flag + edit_time. */
     fun starNote(context: Context, id: Long, star: Boolean) {
         val v = ContentValues().apply {

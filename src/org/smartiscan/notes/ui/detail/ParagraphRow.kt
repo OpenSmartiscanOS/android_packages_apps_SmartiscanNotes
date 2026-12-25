@@ -1,0 +1,143 @@
+/*
+ * Copyright (C) 2026 The Smartiscan Project
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * One row of the paragraph list: hosts a TextParagraphView (with the todo
+ * checkbox at the left for todo paragraphs) or an ImageParagraphView. Paper
+ * row background mixed_view_item_bg. Enter/DEL key interception follows
+ * RichEditTextView: DEL at position 0 merges with the previous paragraph,
+ * enter splits at the cursor.
+ */
+package org.smartiscan.notes.ui.detail
+
+import android.content.Context
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.KeyEvent
+import android.view.View
+import android.widget.CheckBox
+import android.widget.RelativeLayout
+import org.smartiscan.notes.model.NoteParagraph
+import org.smartiscan.notes.model.RtfStyle
+import org.smartiscan.notes.ui.Dimen
+import org.smartiscan.notes.ui.Theme
+import org.smartiscan.ui.Design
+
+class ParagraphRow(context: Context) : RelativeLayout(context) {
+
+    var textView: TextParagraphView? = null
+        private set
+    private var imageView: ImageParagraphView? = null
+    private var todoBox: CheckBox? = null
+    private var currentIsImage = false
+
+    var onTextChanged: (() -> Unit)? = null
+    var onEnterKey: (() -> Unit)? = null
+    var onDelAtStart: (() -> Unit)? = null
+    var onRequestEdit: (() -> Unit)? = null
+    var onTodoToggle: ((Boolean) -> Unit)? = null
+    var onDeleteImage: (() -> Unit)? = null
+    var onEditImage: (() -> Unit)? = null
+    var onOpenImage: (() -> Unit)? = null
+
+    init {
+        background = Theme.drawable(context, "app.notes.detail.item_bg")
+    }
+
+    private val watcher = object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun afterTextChanged(s: Editable?) {
+            if (!binding) onTextChanged?.invoke()
+        }
+    }
+    private var binding = false
+
+    fun bind(p: NoteParagraph, editMode: Boolean) {
+        binding = true
+        removeAllViews()
+        if (p.isImage) {
+            currentIsImage = true
+            textView = null
+            val iv = imageView ?: ImageParagraphView(context).also { imageView = it }
+            iv.bind(p.image!!, editMode)
+            iv.onDeleteImage = { onDeleteImage?.invoke() }
+            iv.onEditImage = { onEditImage?.invoke() }
+            iv.onOpenImage = { onOpenImage?.invoke() }
+            iv.onDescribeChanged = { desc ->
+                p.image = p.image?.copy(describe = desc)
+                onTextChanged?.invoke()
+            }
+            addView(iv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        } else {
+            currentIsImage = false
+            imageView = null
+            val tv = textView ?: TextParagraphView(context).also {
+                textView = it
+                it.addTextChangedListener(watcher)
+                it.setOnKeyListener { _, keyCode, event ->
+                    if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                    when (keyCode) {
+                        KeyEvent.KEYCODE_ENTER -> {
+                            onEnterKey?.invoke()
+                            true
+                        }
+                        KeyEvent.KEYCODE_DEL -> {
+                            val start = it.selectionStart
+                            if (start == 0 && it.selectionEnd == 0) {
+                                onDelAtStart?.invoke()
+                                true
+                            } else false
+                        }
+                        else -> false
+                    }
+                }
+            }
+            // A11 focus model: in browse mode the text is NOT focusable — the tap
+            // belongs to the row and routes into enterEdit; in edit mode it becomes
+            // a real editable field. (An always-focusable EditText swallows the tap
+            // for cursor placement and the click listener never fires.)
+            tv.isFocusable = editMode
+            tv.isFocusableInTouchMode = editMode
+            tv.isCursorVisible = editMode
+            tv.bind(p)
+            if (p.type == RtfStyle.TYPE_TODO) {
+                val cb = todoBox ?: CheckBox(context).also { todoBox = it }
+                cb.setOnCheckedChangeListener(null)
+                cb.isChecked = p.checked
+                cb.setOnCheckedChangeListener { _, checked -> onTodoToggle?.invoke(checked) }
+                cb.id = generateViewId()
+                val cbSize = Design.px(context, 71.675f) // rtf_checkbox_size 28.67dp
+                addView(cb, LayoutParams(cbSize, cbSize).apply {
+                    marginStart = Design.px(context, 83.325f) // rtf_todo_icon_padding_left 33.33dp
+                    topMargin = Design.px(context, 10f)
+                })
+                tv.id = generateViewId()
+                addView(tv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    addRule(RIGHT_OF, cb.id)
+                })
+                // checkbox draws via theme if available
+                cb.background = Theme.drawable(context, "app.notes.quickbar.ic_gtasks")
+            } else {
+                addView(tv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            }
+            // tap in browse mode enters editing (A11: click content -> edit mode)
+            if (!editMode) {
+                tv.setOnClickListener { onRequestEdit?.invoke() }
+            } else {
+                tv.setOnClickListener(null)
+            }
+        }
+        binding = false
+    }
+
+    fun syncTo(p: NoteParagraph) {
+        if (!p.isImage) {
+            textView?.let { p.text = it.text.toString() }
+        } else {
+            imageView?.let { iv ->
+                p.image = p.image?.copy(describe = iv.describeText())
+            }
+        }
+    }
+}

@@ -29,20 +29,46 @@ class NotesFileProvider : ContentProvider() {
 
     private fun resolveFile(uri: Uri): File? {
         val segments = uri.pathSegments
-        if (segments.size != 2 || segments[0] != "attach") return null
+        if (segments.size != 2) return null
         val name = segments[1]
-        if (!NoteImageStore.isValidName(name)) return null
-        val f = NoteImageStore.fileFor(context!!, name) ?: return null
-        return if (f.exists() && f.isFile) f else null
+        return when (segments[0]) {
+            "attach" -> {
+                if (!NoteImageStore.isValidName(name)) return null
+                val f = NoteImageStore.fileFor(context!!, name) ?: return null
+                if (f.exists() && f.isFile) f else null
+            }
+            // rendered long images shared out of the cache directory
+            "shared" -> {
+                if (!VALID_SHARE_NAME.matches(name)) return null
+                val f = File(context!!.cacheDir, "shared_image/$name")
+                if (f.exists() && f.isFile &&
+                    f.canonicalPath.startsWith(File(context!!.cacheDir, "shared_image").canonicalPath)
+                ) f else null
+            }
+            else -> null
+        }
     }
 
+
+
     companion object {
+        private val VALID_SHARE_NAME = Regex("[A-Za-z0-9_.-]+")
+
         fun uriFor(name: String): Uri {
             return Uri.Builder()
                 .scheme("content")
                 .authority(NotesContract.FILE_AUTHORITY)
                 .appendPath("attach")
                 .appendPath(name)
+                .build()
+        }
+
+        fun uriForSharedFile(file: File): Uri {
+            return Uri.Builder()
+                .scheme("content")
+                .authority(NotesContract.FILE_AUTHORITY)
+                .appendPath("shared")
+                .appendPath(file.name)
                 .build()
         }
     }

@@ -7,4 +7,10 @@
     <string name="folder_starred">加星便签</string>
     <string name="folder_recycle_bin">回收站</string>
     <string name="folder_in_call">通话中的便签</string>
+    <string name="today">今天</string>
+    <string name="yesterday">昨天</string>
+    <string name="ago">%1$d%2$s前</string>
+    <string name="days">天</string>
+    <string name="future">未来</string>
+    <string name="delete">删除</string>
 </resources>

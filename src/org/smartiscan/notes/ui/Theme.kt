@@ -1,0 +1,63 @@
+/*
+ * Copyright (C) 2026 The Smartiscan Project
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Theme resource access helpers (same pattern as SmartiscanClock): generation-aware bitmap
+ * cache, tiled page backgrounds, color lookup with the contract's fallback values.
+ */
+package org.smartiscan.notes.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import org.smartiscan.sdk.theme.ThemeManager
+import org.smartiscan.ui.Design
+
+object Theme {
+    private val bitmapCache = HashMap<String, Bitmap?>()
+    private var cachedGen = -1L
+    private var cachedScale = -1
+
+    fun drawable(context: Context, key: String): Drawable? =
+        ThemeManager.from(context).getDrawable(key)
+
+    fun bitmap(context: Context, key: String): Bitmap? {
+        val tm = ThemeManager.from(context)
+        val gen = tm.current?.generation ?: 0L
+        val scale = Design.shortSide(context)
+        if (gen != cachedGen || scale != cachedScale) {
+            bitmapCache.clear()
+            cachedGen = gen
+            cachedScale = scale
+        }
+        if (bitmapCache.containsKey(key)) return bitmapCache[key]
+        val bmp = drawableToBitmap(drawable(context, key))
+        bitmapCache[key] = bmp
+        return bmp
+    }
+
+    fun tiled(context: Context, key: String): Drawable? {
+        val bmp = bitmap(context, key) ?: return null
+        return BitmapDrawable(context.resources, bmp).apply {
+            setTileModeXY(Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        }
+    }
+
+    fun color(context: Context, key: String, fallback: Int): Int =
+        ThemeManager.from(context).getColor(key, fallback)
+
+    private fun drawableToBitmap(d: Drawable?): Bitmap? {
+        d ?: return null
+        if (d is BitmapDrawable) return d.bitmap
+        val w = if (d.intrinsicWidth > 0) d.intrinsicWidth else return null
+        val h = if (d.intrinsicHeight > 0) d.intrinsicHeight else return null
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        d.setBounds(0, 0, w, h)
+        d.draw(c)
+        return bmp
+    }
+}

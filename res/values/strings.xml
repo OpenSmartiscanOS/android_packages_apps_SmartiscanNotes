@@ -7,4 +7,10 @@
     <string name="folder_starred">Starred</string>
     <string name="folder_recycle_bin">Recycle bin</string>
     <string name="folder_in_call">Notes in call</string>
+    <string name="today">Today</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="ago">%1$d %2$s ago</string>
+    <string name="days">days</string>
+    <string name="future">Future</string>
+    <string name="delete">Delete</string>
 </resources>
