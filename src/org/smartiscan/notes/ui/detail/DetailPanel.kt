@@ -214,7 +214,11 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         quickBar.setFormatMode(entry.formatMode)
         modifyTime = entry.modifyTime
         paragraphs.clear()
-        paragraphs.addAll(NoteParagraph.parse(entry.detail, entry.rtfStyle))
+        if (entry.formatMode == org.smartiscan.notes.NotesContract.FORMAT_MARKDOWN) {
+            paragraphs.addAll(NoteParagraph.parseMarkdownEdit(entry.detail))
+        } else {
+            paragraphs.addAll(NoteParagraph.parse(entry.detail, entry.rtfStyle))
+        }
         folderMove.text = folderName
         timeView.text = NoteTime.buildListTime(context, entry.modifyTime)
         starBox.setOnCheckedChangeListener(null)
@@ -246,10 +250,74 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     }
 
     fun setFormattingMode(mode: Int) {
+        if (mode == formattingMode) return
+        syncFromViews()
+        convertContent(formattingMode, mode)
         formattingMode = mode
+        quickBar.setFormatMode(mode)
         updateFormatIcon()
         dirty = true
         updateQuickBarVisibility()
+        adapter.notifyDataSetChanged()
+    }
+
+    /** Convert the paragraph model when the format mode changes (spec §7.4):
+     *  RTF -> markdown writes styled paragraphs as markdown syntax; markdown ->
+     *  RTF parses the syntax into typed paragraphs; plain strips everything. */
+    private fun convertContent(from: Int, to: Int) {
+        val md = org.smartiscan.notes.NotesContract.FORMAT_MARKDOWN
+        val rich = org.smartiscan.notes.NotesContract.FORMAT_RICH
+        if (from == to) return
+        when (to) {
+            md -> {
+                // serialize current model to markdown syntax, reparse as edit model
+                val images = splitImagesOnly()
+                if (from == rich) {
+                    // build markdown text line by line from typed paragraphs
+                    val mdText = NoteParagraph.serializeMarkdown(paragraphs)
+                    paragraphs.clear()
+                    paragraphs.addAll(NoteParagraph.parseMarkdownEdit(mdText))
+                } else {
+                    // plain -> markdown is a no-op on content
+                    paragraphs.clear()
+                    paragraphs.addAll(NoteParagraph.parseMarkdownEdit(NoteParagraph.serializeMarkdownEdit(images)))
+                }
+            }
+            rich -> {
+                if (from == md) {
+                    // parse raw markdown into typed paragraphs
+                    val raw = NoteParagraph.serializeMarkdownEdit(paragraphs)
+                    val parsed = NoteParagraph.parseMarkdown(raw)
+                    paragraphs.clear()
+                    paragraphs.addAll(parsed)
+                }
+                // plain -> rich: paragraphs already plain-normal, nothing to convert
+            }
+            else -> {
+                // to plain: flatten types, keep raw text (markdown syntax becomes literal)
+                if (from == md) {
+                    val raw = NoteParagraph.serializeMarkdownEdit(paragraphs)
+                    paragraphs.clear()
+                    paragraphs.add(NoteParagraph(RtfStyle.TYPE_NORMAL, raw))
+                } else {
+                    for (p in paragraphs) {
+                        if (!p.isImage) {
+                            p.type = RtfStyle.TYPE_NORMAL
+                            p.centered = false
+                            p.bold.clear()
+                            p.checked = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun splitImagesOnly(): MutableList<NoteParagraph> {
+        return paragraphs.map {
+            if (it.isImage) NoteParagraph(RtfStyle.TYPE_IMAGE, "", it.image)
+            else NoteParagraph(RtfStyle.TYPE_NORMAL, it.text)
+        }.toMutableList()
     }
 
     private fun updateCount() {
@@ -379,6 +447,10 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         if (idx < 0 || idx >= paragraphs.size) return
         val p = paragraphs[idx]
         if (p.isImage) return
+        if (formattingMode == org.smartiscan.notes.NotesContract.FORMAT_MARKDOWN) {
+            handleMarkdownAction(action, idx)
+            return
+        }
         when (action) {
             QuickInputBar.ACTION_TITLE -> p.type = toggle(p.type, RtfStyle.TYPE_TITLE)
             QuickInputBar.ACTION_CENTER -> p.centered = !p.centered
@@ -395,6 +467,65 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     }
 
     private fun toggle(cur: Int, target: Int) = if (cur == target) RtfStyle.TYPE_NORMAL else target
+
+    /** Markdown quick-bar actions (A11 MarkDownClickProcessor): buttons insert the
+     *  literal markdown syntax into the raw text — title cycles `# `/`## `/`### `,
+     *  center wraps the line with [ ], list prepends `- `, quote prepends `> `,
+     *  bold wraps the selection with ** per line. */
+    private fun handleMarkdownAction(action: Int, idx: Int) {
+        val v = findTextView(idx) ?: return
+        val ed = v.text ?: return
+        val text = ed.toString()
+        val sel = v.selectionStart.coerceAtLeast(0)
+        val lineStart = text.lastIndexOf('\n', (sel - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
+        val lineEndNl = text.indexOf('\n', sel)
+        val lineEnd = if (lineEndNl < 0) text.length else lineEndNl
+        val line = text.substring(lineStart, lineEnd)
+        when (action) {
+            QuickInputBar.ACTION_TITLE -> {
+                when {
+                    line.startsWith("### ") -> ed.delete(lineStart, lineStart + 2)  // ### -> # (cycle down)
+                    line.startsWith("## ") || line.startsWith("# ") -> ed.insert(lineStart, "#")
+                    else -> ed.insert(lineStart, "# ")
+                }
+            }
+            QuickInputBar.ACTION_CENTER -> {
+                if (!(line.startsWith("[") && line.endsWith("]"))) {
+                    ed.insert(lineEnd, "]")
+                    ed.insert(lineStart, "[")
+                    if (line.isEmpty()) v.setSelection((v.selectionEnd - 1).coerceAtLeast(0))
+                }
+            }
+            QuickInputBar.ACTION_LIST -> {
+                if (!(line.startsWith("- ") || line.startsWith("* ") || line.startsWith("+ "))) {
+                    ed.insert(lineStart, "- ")
+                }
+            }
+            QuickInputBar.ACTION_QUOTE -> {
+                if (!(line.startsWith("> ") || line.startsWith(">"))) {
+                    ed.insert(lineStart, "> ")
+                }
+            }
+            QuickInputBar.ACTION_BOLD -> {
+                val s0 = v.selectionStart.coerceAtLeast(0)
+                val e0 = v.selectionEnd.coerceAtLeast(0)
+                if (s0 == e0) {
+                    ed.insert(s0, "**")
+                } else {
+                    val selText = text.substring(s0, e0)
+                    if (!selText.contains('\n')) {
+                        ed.insert(e0, "**")
+                        ed.insert(s0, "**")
+                    } else {
+                        // multi-line: bold each line individually (A11 per-line wrap)
+                        ed.replace(s0, e0, selText.split('\n').joinToString("\n") { "**$it**" })
+                    }
+                }
+            }
+        }
+        dirty = true
+        updateCount()
+    }
 
     private fun applyBold(index: Int) {
         val v = findTextView(index) ?: return
@@ -500,10 +631,18 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     }
 
     /** serialize + persist; returns true when the note had real content. */
+    private fun serializeContent(): Pair<String, String> {
+        return if (formattingMode == org.smartiscan.notes.NotesContract.FORMAT_MARKDOWN) {
+            Pair(NoteParagraph.serializeMarkdownEdit(paragraphs), "")
+        } else {
+            NoteParagraph.serialize(paragraphs)
+        }
+    }
+
     fun saveNow() {
         syncFromViews()
         if (!dirty || noteId <= 0) return
-        val (detail, rtf) = NoteParagraph.serialize(paragraphs)
+        val (detail, rtf) = serializeContent()
         worker.execute {
             NotesRepository.updateNoteContent(context, noteId, detail, rtf, formattingMode)
         }
@@ -519,12 +658,12 @@ class DetailPanel(context: Context) : FrameLayout(context) {
 
     fun currentDetail(): String {
         syncFromViews()
-        return NoteParagraph.serialize(paragraphs).first
+        return serializeContent().first
     }
 
     fun currentRtfStyle(): String {
         syncFromViews()
-        return NoteParagraph.serialize(paragraphs).second
+        return serializeContent().second
     }
 
     // ------------------------------------------------------------ adapter
@@ -552,6 +691,16 @@ class DetailPanel(context: Context) : FrameLayout(context) {
             main.postDelayed(countTick, 300)
         }
         row.onEnterKey = { splitParagraph(position) }
+        row.markdownMode = formattingMode == org.smartiscan.notes.NotesContract.FORMAT_MARKDOWN
+        row.onConvertToList = {
+            val pp = paragraphs.getOrNull(position)
+            if (pp != null && !pp.isImage) {
+                pp.type = RtfStyle.TYPE_LIST
+                dirty = true
+                adapter.notifyDataSetChanged()
+                updateCount()
+            }
+        }
         row.onDelAtStart = { mergeWithPrevious(position) }
         row.onRequestEdit = { enterEdit(position) }
         row.onTodoToggle = { checked ->

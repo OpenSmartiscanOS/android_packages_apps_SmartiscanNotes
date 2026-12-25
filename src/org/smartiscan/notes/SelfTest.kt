@@ -315,7 +315,8 @@ class SelfTest : BroadcastReceiver() {
                 check("md.parse.title", paras[0].type == org.smartiscan.notes.model.RtfStyle.TYPE_TITLE && paras[0].text == "大标题" && paras[0].level == 1)
                 check("md.parse.list", paras[1].type == org.smartiscan.notes.model.RtfStyle.TYPE_LIST && paras[1].text == "列表项")
                 check("md.parse.quote", paras[2].type == org.smartiscan.notes.model.RtfStyle.TYPE_QUOTE && paras[2].text == "引用行")
-                check("md.parse.todo", paras[3].type == org.smartiscan.notes.model.RtfStyle.TYPE_TODO && paras[3].checked && paras[3].text == "已完成")
+                // todo boxes are NOT part of the A11 markdown subset — literal list text
+                check("md.parse.todo", paras[3].type == org.smartiscan.notes.model.RtfStyle.TYPE_LIST && paras[3].text == "[x] 已完成", "got=${paras[3].text}")
                 check("md.parse.bold", paras[4].bold.size == 1 && paras[4].text == "普通 粗体 文本",
                     "text=${paras[4].text} bold=${paras[4].bold.map { it.start to it.length }}")
                 check("md.parse.center", paras[5].centered && paras[5].text == "居中行")
@@ -332,6 +333,50 @@ class SelfTest : BroadcastReceiver() {
                 val md2 = "前文$imgTag2\n后文"
                 val paras2 = org.smartiscan.notes.model.NoteParagraph.parseMarkdown(md2)
                 check("md.image.split", paras2.any { it.isImage } && paras2.size >= 2, "n=${paras2.size}")
+            }
+
+            // 38. markdown smart enter: unordered list continuation consumes event
+            run {
+                val et = android.widget.EditText(context)
+                et.setText("- item")
+                et.setSelection(et.text.length)
+                val consumed = org.smartiscan.notes.model.MarkdownKeys.processEnter(et, et.text.length)
+                check("mdkey.list.cont", consumed && et.text.toString() == "- item\n- ", "got=${et.text}")
+            }
+
+            // 39. empty list tag + enter deletes the tag
+            run {
+                val et = android.widget.EditText(context)
+                et.setText("- item\n- ")
+                et.setSelection(et.text.length)
+                val consumed = org.smartiscan.notes.model.MarkdownKeys.processEnter(et, et.text.length)
+                check("mdkey.list.empty", consumed && et.text.toString() == "- item\n", "got=${et.text}")
+            }
+
+            // 40. quote continuation inserts "> " and lets default newline land before it
+            run {
+                val et = android.widget.EditText(context)
+                et.setText("> quoted")
+                et.setSelection(et.text.length)
+                val consumed = org.smartiscan.notes.model.MarkdownKeys.processEnter(et, et.text.length)
+                check("mdkey.quote.cont", consumed && et.text.toString() == "> quoted\n> ", "got=${et.text}")
+            }
+
+            // 41. numbered list continuation auto-increments
+            run {
+                val et = android.widget.EditText(context)
+                et.setText("1. first")
+                et.setSelection(et.text.length)
+                val consumed = org.smartiscan.notes.model.MarkdownKeys.processEnter(et, et.text.length)
+                check("mdkey.num.cont", consumed && et.text.toString().startsWith("1. first\n2. "), "got=${et.text}")
+            }
+
+            // 42. markdown edit model round-trip: raw text fidelity incl newlines
+            run {
+                val raw = "# title\n\n- a\n- b\ntail"
+                val paras = org.smartiscan.notes.model.NoteParagraph.parseMarkdownEdit(raw)
+                val ser = org.smartiscan.notes.model.NoteParagraph.serializeMarkdownEdit(paras)
+                check("mdedit.roundtrip", ser == raw, "ser=$ser")
             }
 
             Log.i(TAG, "SELFTEST END pass=$passes fail=$failures")

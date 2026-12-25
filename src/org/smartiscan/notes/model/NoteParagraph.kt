@@ -138,9 +138,6 @@ class NoteParagraph(
             } else if (line.startsWith("- ") || line.startsWith("* ") || line.startsWith("+ ")) {
                 type = RtfStyle.TYPE_LIST
                 line = line.substring(2)
-                // to-do boxes - [ ] / - [x]
-                if (line.startsWith("[ ]")) { type = RtfStyle.TYPE_TODO; checked = false; line = line.substring(3).trimStart() }
-                else if (line.startsWith("[x]") || line.startsWith("[X]")) { type = RtfStyle.TYPE_TODO; checked = true; line = line.substring(3).trimStart() }
             } else if (line.matches(Regex("^\\d+\\.\\s.*"))) {
                 type = RtfStyle.TYPE_LIST
                 line = line.replaceFirst(Regex("^\\d+\\.\\s"), "")
@@ -164,6 +161,59 @@ class NoteParagraph(
             return NoteParagraph(type, sb.toString(), null, bold, centered, checked, level)
         }
 
+        /** Markdown EDIT-model parsing (spec §4.2): the detail raw text is the
+         *  source of truth — text blocks are split ONLY around image tags and
+         *  keep their raw markdown content including real newlines. This is the
+         *  editing representation; parseMarkdown above is the render model. */
+        fun parseMarkdownEdit(detail: String?): MutableList<NoteParagraph> {
+            val src = detail ?: ""
+            val out = mutableListOf<NoteParagraph>()
+            var pos = 0
+            var textStart = 0
+            while (true) {
+                val m = NotesContract.IMAGE_TAG_REGEX.find(src, pos) ?: break
+                if (m.range.first > textStart) {
+                    out.add(NoteParagraph(RtfStyle.TYPE_NORMAL, src.substring(textStart, m.range.first)))
+                }
+                ImageTag.parse(m.value)?.let { tag ->
+                    out.add(NoteParagraph(RtfStyle.TYPE_IMAGE, "", tag))
+                }
+                pos = m.range.last + 1
+                textStart = pos
+            }
+            if (textStart < src.length) {
+                out.add(NoteParagraph(RtfStyle.TYPE_NORMAL, src.substring(textStart)))
+            }
+            if (out.isEmpty()) out.add(NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
+            // editing fillers: empty text blocks before/after/between images so the
+            // user always has somewhere to click. They serialize back to nothing
+            // (empty strings concatenate away), so raw-text round-trip is exact.
+            val filled = mutableListOf<NoteParagraph>()
+            for ((i, para) in out.withIndex()) {
+                if (para.isImage && (i == 0 || out[i - 1].isImage)) {
+                    filled.add(NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
+                }
+                filled.add(para)
+            }
+            if (filled.last().isImage) filled.add(NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
+            return filled
+        }
+
+        /** Markdown edit serialization: direct concatenation of text srcs and image
+         *  tags — no newlines added anywhere (spec §4.2 直接拼接). The raw text the
+         *  user typed is reproduced exactly. */
+        fun serializeMarkdownEdit(paragraphs: List<NoteParagraph>): String {
+            val sb = StringBuilder()
+            for (p in paragraphs) {
+                if (p.isImage) {
+                    sb.append(p.image?.let { ImageTag.build(it.width, it.height, it.describe, it.name) } ?: "")
+                } else {
+                    sb.append(p.text)
+                }
+            }
+            return sb.toString()
+        }
+
         /** serialize paragraphs back to markdown text (spec §7.5 write side). */
         fun serializeMarkdown(paragraphs: List<NoteParagraph>): String {
             val sb = StringBuilder()
@@ -185,7 +235,7 @@ class NoteParagraph(
                         RtfStyle.TYPE_TITLE -> "#".repeat(p.level.coerceIn(1, 3)) + " "
                         RtfStyle.TYPE_LIST -> "- "
                         RtfStyle.TYPE_QUOTE -> "> "
-                        RtfStyle.TYPE_TODO -> "- " + (if (p.checked) "[x] " else "[ ] ")
+                        RtfStyle.TYPE_TODO -> "- "
                         else -> ""
                     }
                     var lineOut = mark + body

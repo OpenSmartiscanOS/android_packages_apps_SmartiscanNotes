@@ -79,7 +79,11 @@ class LongImagePreviewActivity : Activity() {
         worker.execute {
             val entry = org.smartiscan.notes.data.NotesRepository.queryNoteById(this, noteId)
             if (entry != null) {
-                val paragraphs = NoteParagraph.parse(entry.detail, entry.rtfStyle)
+                val paragraphs = if (entry.formatMode == org.smartiscan.notes.NotesContract.FORMAT_MARKDOWN) {
+                    NoteParagraph.parseMarkdown(entry.detail)
+                } else {
+                    NoteParagraph.parse(entry.detail, entry.rtfStyle)
+                }
                 val result = LongImageRenderer.render(this, paragraphs)
                 runOnUiThread {
                     if (result != null) {

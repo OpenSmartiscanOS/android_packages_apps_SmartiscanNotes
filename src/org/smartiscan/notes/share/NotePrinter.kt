@@ -33,13 +33,14 @@ object NotePrinter {
     fun print(context: Context, noteId: Long) {
         val entry = NotesRepository.queryNoteById(context, noteId) ?: return
         val pm = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
-        pm.print("notes_$noteId", Adapter(context, entry.detail, entry.rtfStyle), null)
+        pm.print("notes_$noteId", Adapter(context, entry.detail, entry.rtfStyle, entry.formatMode), null)
     }
 
     private class Adapter(
         private val context: Context,
         private val detail: String?,
-        private val rtfStyle: String?
+        private val rtfStyle: String?,
+        private val formatMode: Int
     ) : PrintDocumentAdapter() {
 
         private var bitmap: Bitmap? = null
@@ -55,7 +56,11 @@ object NotePrinter {
                 return
             }
             if (bitmap == null) {
-                val paragraphs = NoteParagraph.parse(detail, rtfStyle)
+                val paragraphs = if (formatMode == org.smartiscan.notes.NotesContract.FORMAT_MARKDOWN) {
+                    NoteParagraph.parseMarkdown(detail)
+                } else {
+                    NoteParagraph.parse(detail, rtfStyle)
+                }
                 bitmap = LongImageRenderer.render(context, paragraphs)?.bitmap
             }
             if (bitmap == null) {

@@ -39,6 +39,8 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
     var onDeleteImage: (() -> Unit)? = null
     var onEditImage: (() -> Unit)? = null
     var onOpenImage: (() -> Unit)? = null
+    var onConvertToList: (() -> Unit)? = null
+    var markdownMode = false
 
     init {
         background = Theme.drawable(context, "app.notes.detail.item_bg")
@@ -79,8 +81,32 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
                     if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                     when (keyCode) {
                         KeyEvent.KEYCODE_ENTER -> {
-                            onEnterKey?.invoke()
-                            true
+                            if (markdownMode) {
+                                // markdown: newline stays inside the editor; smart
+                                // continuation may consume it (A11 EditKeyProcessor)
+                                if (it.selectionStart == it.selectionEnd && it.selectionStart >= 0) {
+                                    org.smartiscan.notes.model.MarkdownKeys.processEnter(it, it.selectionStart)
+                                } else false
+                            } else {
+                                onEnterKey?.invoke()
+                                true
+                            }
+                        }
+                        KeyEvent.KEYCODE_SPACE -> {
+                            // RTF mode: "-" + space at line start converts the
+                            // paragraph to a list (A11 processSpaceKey)
+                            if (!markdownMode && it.selectionStart == it.selectionEnd) {
+                                val txt = it.text?.toString() ?: ""
+                                val beforeCursor = txt.substring(0, it.selectionStart.coerceIn(0, txt.length))
+                                if (beforeCursor == "-") {
+                                    it.post {
+                                        val sel = it.selectionStart
+                                        if (sel > 0) it.text?.delete(sel - 1, sel)
+                                        onConvertToList?.invoke()
+                                    }
+                                    true
+                                } else false
+                            } else false
                         }
                         KeyEvent.KEYCODE_DEL -> {
                             val start = it.selectionStart
