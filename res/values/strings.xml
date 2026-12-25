@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Notes</string>
+    <string name="unsupport_file_type">Unsupported file type</string>
+    <string name="image_note">Image note</string>
+    <string name="folder_all">All notes</string>
+    <string name="folder_starred">Starred</string>
+    <string name="folder_recycle_bin">Recycle bin</string>
+    <string name="folder_in_call">Notes in call</string>
 </resources>

@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">便签</string>
+    <string name="unsupport_file_type">不支持的文件类型</string>
+    <string name="image_note">图片便签</string>
+    <string name="folder_all">全部便签</string>
+    <string name="folder_starred">加星便签</string>
+    <string name="folder_recycle_bin">回收站</string>
+    <string name="folder_in_call">通话中的便签</string>
 </resources>

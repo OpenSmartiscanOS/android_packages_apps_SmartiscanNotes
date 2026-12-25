@@ -49,7 +49,70 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="org.smartiscan.action.SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+            </intent-filter>
         </activity>
+
+        <activity
+            android:name=".CreateNotesActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
+            android:windowSoftInputMode="stateVisible|adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".SecureNotesActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"
+            android:permission="org.smartiscan.permission.WRITE_NOTES" />
+
+        <receiver
+            android:name=".SelfTest"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="org.smartiscan.notes.internal.SELFTEST" />
+            </intent-filter>
+        </receiver>
+
+        <provider
+            android:name=".provider.NotesProvider"
+            android:authorities="org.smartiscan.notes.provider"
+            android:exported="true"
+            android:readPermission="org.smartiscan.permission.READ_NOTES"
+            android:writePermission="org.smartiscan.permission.WRITE_NOTES" />
+
+        <!-- exported=false like androidx FileProvider: cross-app reads happen only through
+             per-uri grants handed out with share/view intents. -->
+        <provider
+            android:name=".provider.NotesFileProvider"
+            android:authorities="org.smartiscan.notes.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
     </application>
 </manifest>
