@@ -40,7 +40,7 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
     private val agoView: TextView
     private val timeView: TextView
     private val titleView: TextView
-    private val starView: ImageView
+    private val starView: ImageCheckbox
     private val imageIndicator: ImageView
     private val deleteButton: TextView
     private val binOpsLayout: LinearLayout
@@ -124,7 +124,7 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
             topMargin = Design.px(context, Dimen.ITEM_SUMMARY_MARGIN_TOP)
         })
 
-        starView = ImageView(context)
+        starView = ImageCheckbox(context)
         card.addView(starView, RelativeLayout.LayoutParams(
             LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT
         ).apply {
@@ -159,7 +159,6 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
     fun applyTheme() {
         card.background = Theme.drawable(context, "app.notes.list.item_bg")
         clip.background = Theme.drawable(context, "app.notes.list.clip")
-        starView.setImageDrawable(Theme.drawable(context, "app.notes.list.star"))
         imageIndicator.setImageDrawable(Theme.drawable(context, "app.notes.list.image_icon"))
         deleteButton.background = Theme.drawable(context, "app.notes.list.slider_delete")
     }
@@ -214,7 +213,32 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
     }
 
     private fun updateStarIcon() {
-        starView.alpha = if (starred) 1.0f else 0.35f
+        // A11 imageview_fav is an ImageCheckbox: the theme carries both states inside one
+        // StateListDrawable (star / star@checked) and the VIEW's checked state selects.
+        if (starView.drawable == null) {
+            starView.setImageDrawable(Theme.drawable(context, "app.notes.list.star"))
+        }
+        starView.checked = starred
+    }
+
+    /** A11 ImageCheckbox: an ImageView whose drawable state carries state_checked. */
+    class ImageCheckbox(context: Context) : ImageView(context) {
+        var checked = false
+            set(v) {
+                if (field != v) {
+                    field = v
+                    refreshDrawableState()
+                }
+            }
+
+        override fun onCreateDrawableState(extraSpace: Int): IntArray {
+            val s = super.onCreateDrawableState(extraSpace + 1)
+            return if (checked) mergeDrawableStates(s, CHECKED) else s
+        }
+
+        companion object {
+            private val CHECKED = intArrayOf(android.R.attr.state_checked)
+        }
     }
 
     /** A11 changePaperclipState: clip_up while the underlay is open. */

@@ -122,8 +122,10 @@ object LongImageRenderer {
         tv.setTextColor(if (p.type == RtfStyle.TYPE_QUOTE) Color.rgb(0x9e, 0x83, 0x6c) else Color.rgb(0x6e, 0x48, 0x2f))
         if (p.type == RtfStyle.TYPE_TITLE) tv.typeface = Typeface.DEFAULT_BOLD
         tv.gravity = if (p.centered) Gravity.CENTER_HORIZONTAL else Gravity.TOP
+        // A11 convert_to_picture_preview_weibo_text_item: paddingLeft/Right are exactly
+        // preview_detail_text_padding (7dp); TwoSideAlignView draws at getPaddingLeft().
         val pad = dp(c, 7f)
-        tv.setPadding(pad + dp(c, 30f), 0, pad + dp(c, 30f), 0)
+        tv.setPadding(pad, 0, pad, 0)
         tv.setLineSpacing(TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, 5.5f, c.resources.displayMetrics), 1.0f)
         return tv
