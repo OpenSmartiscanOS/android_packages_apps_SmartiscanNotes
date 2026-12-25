@@ -82,6 +82,40 @@ class QuickInputBar(context: Context) : LinearLayout(context) {
         applyTheme()
     }
 
+    /** A11 RtfQuickBarChannel.setupQuickBar constraint matrix:
+     *  title: bold disabled+unchecked; list/quote/todo: center disabled;
+     *  the type button itself checked; bold checked reflects selection state. */
+    fun updateStates(type: Int, centered: Boolean, selectionBold: Boolean) {
+        if (markdownSkin) return // markdown buttons are stateless inserters
+        val normal = type == org.smartiscan.notes.model.RtfStyle.TYPE_NORMAL
+        val title = type == org.smartiscan.notes.model.RtfStyle.TYPE_TITLE
+        val list = type == org.smartiscan.notes.model.RtfStyle.TYPE_LIST
+        val quote = type == org.smartiscan.notes.model.RtfStyle.TYPE_QUOTE
+        val todo = type == org.smartiscan.notes.model.RtfStyle.TYPE_TODO
+        for (b in buttons) {
+            when (b.action) {
+                ACTION_TITLE -> setCheckedVisual(b.view, title)
+                ACTION_CENTER -> {
+                    b.view.isEnabled = normal || title
+                    b.view.alpha = if (b.view.isEnabled) 1f else 0.35f
+                    setCheckedVisual(b.view, centered && (normal || title))
+                }
+                ACTION_LIST -> setCheckedVisual(b.view, list)
+                ACTION_BOLD -> {
+                    b.view.isEnabled = !title
+                    b.view.alpha = if (b.view.isEnabled) 1f else 0.35f
+                    setCheckedVisual(b.view, if (title) false else selectionBold)
+                }
+                ACTION_QUOTE -> setCheckedVisual(b.view, quote)
+                ACTION_TODO -> setCheckedVisual(b.view, todo)
+            }
+        }
+    }
+
+    private fun setCheckedVisual(v: TextView, checked: Boolean) {
+        v.isSelected = checked
+    }
+
     fun applyTheme() {
         // A11: the bar itself has no heavy background — buttons sit on the stationery
         background = android.graphics.drawable.ColorDrawable(Color.rgb(0xf5, 0xef, 0xe6))

@@ -33,6 +33,13 @@ class TextParagraphView(context: Context) : EditText(
     android.view.ContextThemeWrapper(context, org.smartiscan.notes.R.style.NotesEditor)
 ) {
 
+    var onSelectionChanged: ((Int, Int) -> Unit)? = null
+
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        super.onSelectionChanged(selStart, selEnd)
+        onSelectionChanged?.invoke(selStart, selEnd)
+    }
+
     var paragraphType: Int = RtfStyle.TYPE_NORMAL
         private set
     private var centered = false

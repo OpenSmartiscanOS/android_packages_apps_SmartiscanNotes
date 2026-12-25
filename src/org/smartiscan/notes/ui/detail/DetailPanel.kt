@@ -339,6 +339,11 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         listener?.onEditModeChanged(true)
         adapter.notifyDataSetChanged()
         updateQuickBarVisibility()
+        refocus(paragraphIndex, cursor)
+    }
+
+    /** restore focus+cursor after a rebind — row recycling may otherwise drop them */
+    private fun refocus(paragraphIndex: Int, cursor: Int) {
         listView.post {
             val v = findTextView(paragraphIndex) ?: return@post
             v.requestFocus()
@@ -349,6 +354,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     }
 
     fun exitEdit() {
+        syncFromViews() // flush typed text before the rebind wipes it from the views
         editMode = false
         listener?.onEditModeChanged(false)
         adapter.notifyDataSetChanged()
@@ -382,6 +388,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
 
     /** enter pressed inside a text paragraph: split into a new paragraph below. */
     private fun splitParagraph(index: Int) {
+        syncFromViews()
         val v = findTextView(index) ?: return
         val p = paragraphs[index]
         val pos = v.selectionStart.coerceAtLeast(0)
@@ -417,17 +424,37 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         listener?.onContentChanged()
     }
 
-    /** del at position 0: merge into the previous text paragraph if any. */
+    /** del at position 0 (A11 EditKeyProcessor.proccessDelKey, RTF mode):
+     *  list/todo/quote peel back to normal type FIRST instead of merging;
+     *  after an image the image enters operation mode (empty text sandwiched
+     *  between two images is removed instead); otherwise merge with previous. */
     private fun mergeWithPrevious(index: Int) {
         if (index <= 0) return
+        syncFromViews()
         val p = paragraphs[index]
-        val prev = paragraphs[index - 1]
-        if (prev.isImage) {
-            // backspace right after an image deletes the image instead (A11)
-            paragraphs.removeAt(index - 1)
+        if (formattingMode != org.smartiscan.notes.NotesContract.FORMAT_MARKDOWN &&
+            (p.type == RtfStyle.TYPE_LIST || p.type == RtfStyle.TYPE_TODO || p.type == RtfStyle.TYPE_QUOTE)) {
+            p.type = RtfStyle.TYPE_NORMAL
             dirty = true
             adapter.notifyDataSetChanged()
             updateCount()
+            refocus(index, 0)
+            return
+        }
+        val prev = paragraphs[index - 1]
+        if (prev.isImage) {
+            // empty text sandwiched between two images is removed outright
+            val next = paragraphs.getOrNull(index + 1)
+            if (p.text.isEmpty() && next != null && next.isImage) {
+                paragraphs.removeAt(index)
+                dirty = true
+                adapter.notifyDataSetChanged()
+                updateCount()
+                return
+            }
+            // otherwise consume the event — in edit mode the image operators are
+            // already visible; A11 additionally scrolls and focuses the image
+            // operation state (polish: focus-shift animation not yet replicated)
             return
         }
         val joinPos = prev.text.length
@@ -461,9 +488,37 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         }
         dirty = true
         val v = findTextView(idx)
+        val cursor = v?.selectionEnd ?: -1
         v?.retype(p)
         adapter.notifyDataSetChanged()
         updateCount()
+        if (action != QuickInputBar.ACTION_BOLD) refocus(idx, cursor)
+    }
+
+    /** selection fully covered by bold ranges? (A11 NStringUtils.isSelectionBold) */
+    private fun isSelectionBold(p: NoteParagraph, s: Int, e: Int): Boolean {
+        if (p.bold.isEmpty()) return false
+        if (s == e) {
+            // cursor inside a bold range counts as bold-active
+            return p.bold.any { s > it.start && s <= it.start + it.length }
+        }
+        var covered = BooleanArray(e - s)
+        for (r in p.bold) {
+            val a = (r.start - s).coerceIn(0, e - s)
+            val b = (r.start + r.length - s).coerceIn(0, e - s)
+            for (i in a until b) covered[i] = true
+        }
+        return covered.all { it }
+    }
+
+    private fun refreshQuickBarStates() {
+        val idx = focusedParagraphIndex()
+        if (idx < 0 || idx >= paragraphs.size) return
+        val p = paragraphs[idx]
+        if (p.isImage) return
+        val v = findTextView(idx)
+        val selBold = if (v != null) isSelectionBold(p, v.selectionStart.coerceAtLeast(0), v.selectionEnd.coerceAtLeast(0)) else false
+        quickBar.updateStates(p.type, p.centered, selBold)
     }
 
     private fun toggle(cur: Int, target: Int) = if (cur == target) RtfStyle.TYPE_NORMAL else target
@@ -615,7 +670,10 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     fun syncFromViews() {
         for (i in 0 until listView.childCount) {
             val row = listView.getChildAt(i) as? ParagraphRow ?: continue
-            val pos = listView.firstVisiblePosition + i - listView.headerViewsCount
+            // positionForView accounts for header views and scavenged rows —
+            // hand-rolled firstVisiblePosition math misfires whenever the header
+            // is attached, silently dropping typed text from the model
+            val pos = listView.getPositionForView(row) - listView.headerViewsCount
             if (pos !in paragraphs.indices) continue
             row.syncTo(paragraphs[pos])
         }
@@ -692,6 +750,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         }
         row.onEnterKey = { splitParagraph(position) }
         row.markdownMode = formattingMode == org.smartiscan.notes.NotesContract.FORMAT_MARKDOWN
+        row.onSelChanged = { _, _ -> refreshQuickBarStates() }
         row.onConvertToList = {
             val pp = paragraphs.getOrNull(position)
             if (pp != null && !pp.isImage) {

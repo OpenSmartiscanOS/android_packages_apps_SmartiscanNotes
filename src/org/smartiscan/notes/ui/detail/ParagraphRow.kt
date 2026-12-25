@@ -40,6 +40,7 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
     var onEditImage: (() -> Unit)? = null
     var onOpenImage: (() -> Unit)? = null
     var onConvertToList: (() -> Unit)? = null
+    var onSelChanged: ((Int, Int) -> Unit)? = null
     var markdownMode = false
 
     init {
@@ -76,6 +77,7 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
             imageView = null
             val tv = textView ?: TextParagraphView(context).also {
                 textView = it
+                it.onSelectionChanged = { a, b -> onSelChanged?.invoke(a, b) }
                 it.addTextChangedListener(watcher)
                 it.setOnKeyListener { _, keyCode, event ->
                     if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
@@ -159,7 +161,23 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
 
     fun syncTo(p: NoteParagraph) {
         if (!p.isImage) {
-            textView?.let { p.text = it.text.toString() }
+            textView?.let { tv ->
+                p.text = tv.text.toString()
+                // bold ranges derive from the live spans — they shift automatically
+                // as the user types, so the spans are the source of truth (A11 uses
+                // real StyleSpans in the editable for the same reason)
+                val spans = tv.text?.getSpans(0, tv.text.length, android.text.style.StyleSpan::class.java)
+                if (spans != null) {
+                    p.bold.clear()
+                    for (span in spans) {
+                        if (span.style != android.graphics.Typeface.BOLD) continue
+                        val st = tv.text.getSpanStart(span)
+                        val en = tv.text.getSpanEnd(span)
+                        if (st in 0 until en) p.bold.add(org.smartiscan.notes.model.RtfStyle.NoteRange(st, en - st))
+                    }
+                    p.bold.sortBy { it.start }
+                }
+            }
         } else {
             imageView?.let { iv ->
                 p.image = p.image?.copy(describe = iv.describeText())
