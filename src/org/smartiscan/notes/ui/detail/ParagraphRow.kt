@@ -65,7 +65,14 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
             currentIsImage = true
             textView = null
             val iv = imageView ?: ImageParagraphView(context).also { imageView = it }
-            iv.bind(p.image!!, editMode)
+            val img = p.image
+            if (img == null) {
+                // defense in depth: a null image must never crash the row (parse already
+                // degrades malformed tags to text, this only guards future regressions)
+                binding = false
+                return
+            }
+            iv.bind(img, editMode)
             iv.onDeleteImage = { onDeleteImage?.invoke() }
             iv.onEditImage = { onEditImage?.invoke() }
             iv.onOpenImage = { onOpenImage?.invoke() }

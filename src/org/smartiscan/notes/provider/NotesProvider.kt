@@ -129,17 +129,25 @@ class NotesProvider : ContentProvider() {
                 qb.query(db, projection?.copyOf(), selection, selectionArgs, null, null, sortOrder)
             }
             POS, POS_ID -> {
-                val qb = android.database.sqlite.SQLiteQueryBuilder().apply {
-                    setTables(JOIN)
-                    setProjectionMap(joinProjectionMap())
+                if (match == POS_ID) {
+                    // notes_pos/# addresses a NOTE id: raw-table lookup by notesId, no join —
+                    // the joined variant hides orphaned pos rows and notes_pos._id drifts out of
+                    // lockstep with notes_file._id once rows are deleted/reinserted.
+                    val qbr = android.database.sqlite.SQLiteQueryBuilder().apply { setTables("notes_pos") }
+                    qbr.appendWhere("notesId = " + uri.lastPathSegment)
+                    qbr.query(db, projection?.copyOf(), selection, selectionArgs, null, null, sortOrder)
+                } else {
+                    val qb = android.database.sqlite.SQLiteQueryBuilder().apply {
+                        setTables(JOIN)
+                        setProjectionMap(joinProjectionMap())
+                    }
+                    qb.query(
+                        db,
+                        projection?.copyOf()
+                            ?: arrayOf("notes_file._id AS _id", NP.NOTES_ID, NP.POS, NF.DELETED, NF.DELETED_TIME),
+                        selection, selectionArgs, null, null, sortOrder
+                    )
                 }
-                if (match == POS_ID) qb.appendWhere("notes_pos._id = " + uri.lastPathSegment)
-                qb.query(
-                    db,
-                    projection?.copyOf()
-                        ?: arrayOf("notes_file._id AS _id", NP.NOTES_ID, NP.POS, NF.DELETED, NF.DELETED_TIME),
-                    selection, selectionArgs, null, null, sortOrder
-                )
             }
             USER_SEARCH -> queryUserSearch(db, projection, selection, selectionArgs, sortOrder)
             FOLDERS, FOLDERS_ID -> {

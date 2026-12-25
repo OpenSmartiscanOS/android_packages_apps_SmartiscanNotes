@@ -29,6 +29,7 @@ import org.smartiscan.notes.NotesContract
 import org.smartiscan.notes.model.NoteParagraph
 
 class LongImagePreviewActivity : Activity() {
+    private val SIZE_CAP = 5 * 1024 * 1024
 
     private val worker = Executors.newSingleThreadExecutor()
     private var bitmap: Bitmap? = null
@@ -92,7 +93,17 @@ class LongImagePreviewActivity : Activity() {
                         saveButton.isEnabled = true
                         shareButton.isEnabled = true
                     } else {
-                        finish()
+                        if (org.smartiscan.notes.share.LongImageRenderer.lastOverflow) {
+                            // A11 ShareCenterFragment.showWeiboExceedDialog: alert, not a toast
+                            org.smartiscan.ui.app.AlertDialog.Builder(this)
+                                .setTitle("便签内容过长")
+                                .setMessage("便签正文内容过长，无法继续。最大限制为 500 行")
+                                .setNegativeButton("确定") { _, _ -> finish() }
+                                .setOnCancelListener { finish() }
+                                .show()
+                        } else {
+                            finish()
+                        }
                     }
                 }
             } else {
@@ -101,36 +112,49 @@ class LongImagePreviewActivity : Activity() {
         }
     }
 
-    private fun cacheFile(): File? {
+    private fun cacheFile(): Pair<File, Boolean>? {
         val bmp = bitmap ?: return null
-        return LongImageRenderer.saveToCache(this, bmp, "share_preview_${System.currentTimeMillis()}.png")
+        val (data, jpeg) = encodeForOutput(bmp)
+        val ext = if (jpeg) "jpg" else "png"
+        val f = java.io.File(cacheDir, "share_preview_${System.currentTimeMillis()}.$ext")
+        return try {
+            f.writeBytes(data)
+            Pair(f, jpeg)
+        } catch (e: Exception) {
+            null
+        }
     }
 
     private fun shareImage() {
-        val f = cacheFile() ?: return
+        val (f, jpeg) = cacheFile() ?: return
         val uri = org.smartiscan.notes.provider.NotesFileProvider.uriForSharedFile(f)
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
+            type = if (jpeg) "image/jpeg" else "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         ChooserDialog(this, send).show()
     }
 
-    /** A11 saves into Pictures/Notes via the media store. */
+    /** A11 saves into Pictures/Notes via the media store; bitmaps taller than
+     *  config_longweibo_bitmap_png_maxheight (20000) go out as JPEG, and the quality
+     *  steps down until the file fits under 5MB (PNG over the limit converts to JPEG). */
     private fun saveToPictures() {
         val bmp = bitmap ?: return
         worker.execute {
+            val (data, jpeg) = encodeForOutput(bmp)
+            val ext = if (jpeg) "jpg" else "png"
             val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, "Notes_${System.currentTimeMillis()}.png")
-                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.DISPLAY_NAME, "Notes_${System.currentTimeMillis()}.$ext")
+                put(MediaStore.Images.Media.MIME_TYPE, if (jpeg) "image/jpeg" else "image/png")
                 put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Notes")
             }
             val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             var ok = false
             if (uri != null) {
                 ok = contentResolver.openOutputStream(uri)?.use { out ->
-                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    out.write(data)
+                    true
                 } == true
             }
             runOnUiThread {
@@ -141,6 +165,29 @@ class LongImagePreviewActivity : Activity() {
                 ).show(this)
             }
         }
+    }
+
+    /** A11 encode pipeline shared by save and share: over MAX_HEIGHT forces JPEG;
+     *  PNG over 5MB converts to JPEG; quality steps down until under 5MB. */
+    private fun encodeForOutput(bmp: android.graphics.Bitmap): Pair<ByteArray, Boolean> {
+        var jpeg = bmp.height > LongImageRenderer.MAX_HEIGHT
+        var data = encode(bmp, jpeg, 100)
+        if (!jpeg && data.size > SIZE_CAP) {
+            jpeg = true
+            data = encode(bmp, true, 100)
+        }
+        var quality = 90
+        while (data.size > SIZE_CAP && quality >= 10) {
+            data = encode(bmp, true, quality)
+            quality -= 20
+        }
+        return Pair(data, jpeg)
+    }
+
+    private fun encode(bmp: android.graphics.Bitmap, jpeg: Boolean, quality: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        bmp.compress(if (jpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, quality, out)
+        return out.toByteArray()
     }
 
     override fun onDestroy() {

@@ -29,7 +29,7 @@ class NoteParagraph(
     val isImage: Boolean get() = type == RtfStyle.TYPE_IMAGE
 
     companion object {
-        private val IMAGE_TAG_REGEX = Regex("<image [^>]*>")
+        private val IMAGE_TAG_REGEX = NotesContract.IMAGE_TAG_REGEX
 
         /** A11 parse model: the detail text itself carries <image> tags inline —
          *  they ALWAYS split into image paragraphs, even when rtf_style is empty
@@ -37,6 +37,14 @@ class NoteParagraph(
          *  chunks between images, rtf entries split text-text paragraph boundaries
          *  by their length accounting (text followed by another text paragraph
          *  includes the trailing newline; text followed by an image does not). */
+        /** A tag-shaped segment that fails strict parsing (e.g. overflowing digits) is
+         *  user-visible literal text, never a crash — imported/shared data is untrusted. */
+        private fun imageOrText(tag: String): NoteParagraph {
+            val parsed = ImageTag.parse(tag)
+            return if (parsed != null) NoteParagraph(RtfStyle.TYPE_IMAGE, "", parsed)
+            else NoteParagraph(RtfStyle.TYPE_NORMAL, tag)
+        }
+
         fun parse(detail: String?, rtfStyle: String?): MutableList<NoteParagraph> {
             val src = detail ?: ""
             val styles = RtfStyle.parse(rtfStyle)
@@ -72,7 +80,7 @@ class NoteParagraph(
                             chunkOff = 0
                         }
                         if (segIdx < segs.size) {
-                            out.add(NoteParagraph(RtfStyle.TYPE_IMAGE, "", ImageTag.parse(segs[segIdx].tag ?: "")))
+                            out.add(imageOrText(segs[segIdx].tag ?: ""))
                             segIdx++
                             chunkOff = 0
                         }
@@ -108,7 +116,7 @@ class NoteParagraph(
             while (segIdx < segs.size) {
                 val seg = segs[segIdx]
                 if (seg.tag != null) {
-                    out.add(NoteParagraph(RtfStyle.TYPE_IMAGE, "", ImageTag.parse(seg.tag)))
+                    out.add(imageOrText(seg.tag))
                 } else {
                     val rem = (seg.text ?: "").substring(chunkOff.coerceAtMost((seg.text ?: "").length))
                     if (rem.isNotEmpty() || out.isEmpty()) {
