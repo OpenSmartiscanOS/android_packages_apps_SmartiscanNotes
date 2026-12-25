@@ -1,0 +1,31 @@
+// P4.2: org.smartiscan.notes, a 1:1 rewrite of the A11 NotesSmartisan app (paper note list,
+// rich-text/Markdown editor, image notes, long-image share, folders/recycle bin, secure notes).
+// Public API only (sdk_version: current) plus Smartiscan SDK and UI libraries.
+// Installed when SMARTISCAN_NOTES=1 (vendor/smartiscan); LineageOS ships no upstream notes app.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+android_app {
+    name: "SmartiscanNotes",
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    sdk_version: "current",
+    min_sdk_version: "36",
+    libs: [
+        "org.smartiscan.ui.stubs",
+        "org.smartiscan.sdk.stubs",
+    ],
+    uses_libs: [
+        "org.smartiscan.ui",
+        "org.smartiscan.sdk",
+    ],
+    system_ext_specific: true,
+    privileged: true,
+    certificate: "platform",
+    optimize: {
+        enabled: false,
+    },
+}
