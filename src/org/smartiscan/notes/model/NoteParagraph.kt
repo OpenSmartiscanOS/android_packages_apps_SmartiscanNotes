@@ -29,45 +29,94 @@ class NoteParagraph(
     val isImage: Boolean get() = type == RtfStyle.TYPE_IMAGE
 
     companion object {
+        private val IMAGE_TAG_REGEX = Regex("<image [^>]*>")
+
+        /** A11 parse model: the detail text itself carries <image> tags inline —
+         *  they ALWAYS split into image paragraphs, even when rtf_style is empty
+         *  (share-imported image notes carry no styles at all). Within the text
+         *  chunks between images, rtf entries split text-text paragraph boundaries
+         *  by their length accounting (text followed by another text paragraph
+         *  includes the trailing newline; text followed by an image does not). */
         fun parse(detail: String?, rtfStyle: String?): MutableList<NoteParagraph> {
             val src = detail ?: ""
             val styles = RtfStyle.parse(rtfStyle)
-            if (styles == null || styles.isEmpty()) {
-                // plaintext / no styles: single normal paragraph per line-break split
-                // is NOT what A11 does — plain mode keeps ONE edit text. But for the
-                // mixed view rendering, a note without styles shows as one paragraph.
-                return mutableListOf(NoteParagraph(RtfStyle.TYPE_NORMAL, src))
+
+            // phase 1: split detail into ordered segments — text chunk or image tag
+            data class Seg(val text: String?, val tag: String?)
+            val segs = ArrayList<Seg>()
+            var cursor = 0
+            for (m in IMAGE_TAG_REGEX.findAll(src)) {
+                if (m.range.first > cursor) segs.add(Seg(src.substring(cursor, m.range.first), null))
+                segs.add(Seg(null, m.value))
+                cursor = m.range.last + 1
             }
+            if (cursor < src.length) segs.add(Seg(src.substring(cursor), null))
+            if (segs.isEmpty()) segs.add(Seg("", null))
+
+            // phase 2: walk rtf entries in order; image entries consume image segments,
+            // text entries consume length-measured slices of the current text chunk
             val out = mutableListOf<NoteParagraph>()
-            var pos = 0
-            for ((i, entry) in styles.withIndex()) {
-                val style = entry.second
-                if (style.type == RtfStyle.TYPE_IMAGE) {
-                    val tag = style.content ?: ""
-                    // the tag occupies exactly tag.length chars in detail
-                    val imageTag = ImageTag.parse(tag)
-                    out.add(NoteParagraph(RtfStyle.TYPE_IMAGE, "", imageTag))
-                    pos += tag.length
-                    // image tags in detail are typically followed by "\n" which
-                    // belongs to the NEXT text paragraph's length accounting
-                    continue
+            var segIdx = 0
+            var chunkOff = 0 // consumed chars inside the current text segment
+            if (!styles.isNullOrEmpty()) {
+                for (entry in styles) {
+                    val style = entry.second
+                    if (style.type == RtfStyle.TYPE_IMAGE) {
+                        // advance to the next image segment
+                        while (segIdx < segs.size && segs[segIdx].tag == null) {
+                            // unconsumed remainder of a text chunk becomes a normal paragraph;
+                            // verbatim — newlines adjacent to images are user content
+                            val rem = segs[segIdx].text!!.substring(chunkOff)
+                            if (rem.isNotEmpty()) out.add(NoteParagraph(RtfStyle.TYPE_NORMAL, rem))
+                            segIdx++
+                            chunkOff = 0
+                        }
+                        if (segIdx < segs.size) {
+                            out.add(NoteParagraph(RtfStyle.TYPE_IMAGE, "", ImageTag.parse(segs[segIdx].tag ?: "")))
+                            segIdx++
+                            chunkOff = 0
+                        }
+                        continue
+                    }
+                    // text entry: consume from the current text chunk
+                    while (segIdx < segs.size && segs[segIdx].tag != null) {
+                        segIdx++ // skip image with no entry (should not happen when serialized consistently)
+                        chunkOff = 0
+                    }
+                    if (segIdx >= segs.size) break
+                    val chunk = segs[segIdx].text!!
+                    var len = style.length
+                    val sliceEnd = (chunkOff + len).coerceAtMost(chunk.length)
+                    var slice = chunk.substring(chunkOff.coerceAtMost(chunk.length), sliceEnd)
+                    // newline belongs to boundary accounting only between two text paragraphs
+                    if (slice.endsWith("\n")) slice = slice.substring(0, slice.length - 1)
+                    chunkOff = sliceEnd
+                    if (chunkOff >= chunk.length) {
+                        segIdx++
+                        chunkOff = 0
+                    }
+                    out.add(NoteParagraph(
+                        type = style.type,
+                        text = slice,
+                        bold = style.bold.toMutableList(),
+                        centered = style.centered,
+                        checked = style.checked
+                    ))
                 }
-                var len = style.length
-                val nextIsText = styles.getOrNull(i + 1)?.second?.type != RtfStyle.TYPE_IMAGE && i + 1 < styles.size
-                // length includes trailing newline when next is also text; strip it for the buffer
-                var sliceEnd = (pos + len).coerceAtMost(src.length)
-                var slice = if (pos <= src.length) src.substring(pos, sliceEnd) else ""
-                if (nextIsText && slice.endsWith("\n")) {
-                    slice = slice.substring(0, slice.length - 1)
+            }
+            // phase 3: anything not covered by entries (or no styles at all)
+            while (segIdx < segs.size) {
+                val seg = segs[segIdx]
+                if (seg.tag != null) {
+                    out.add(NoteParagraph(RtfStyle.TYPE_IMAGE, "", ImageTag.parse(seg.tag)))
+                } else {
+                    val rem = (seg.text ?: "").substring(chunkOff.coerceAtMost((seg.text ?: "").length))
+                    if (rem.isNotEmpty() || out.isEmpty()) {
+                        out.add(NoteParagraph(RtfStyle.TYPE_NORMAL, rem))
+                    }
                 }
-                pos = sliceEnd
-                out.add(NoteParagraph(
-                    type = style.type,
-                    text = slice,
-                    bold = style.bold.toMutableList(),
-                    centered = style.centered,
-                    checked = style.checked
-                ))
+                segIdx++
+                chunkOff = 0
             }
             if (out.isEmpty()) out.add(NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
             return out

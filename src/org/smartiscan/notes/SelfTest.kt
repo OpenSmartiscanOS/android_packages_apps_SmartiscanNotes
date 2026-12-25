@@ -307,6 +307,36 @@ class SelfTest : BroadcastReceiver() {
                 back[2].second.content?.contains("Notes_x.jpg") == true
             check("rtf.roundtrip", rtfOk, "json=$json")
 
+            // 26b. paragraph-level round trip: text+image+text survives serialize/parse
+            run {
+                val imgP = org.smartiscan.notes.model.NoteParagraph(
+                    org.smartiscan.notes.model.RtfStyle.TYPE_IMAGE, "",
+                    org.smartiscan.notes.model.ImageTag.parse("<image w=1 h=1 describe= name=Notes_x.jpg>"))
+                val src = mutableListOf(
+                    org.smartiscan.notes.model.NoteParagraph(org.smartiscan.notes.model.RtfStyle.TYPE_TITLE, "标题文字"),
+                    imgP,
+                    org.smartiscan.notes.model.NoteParagraph(org.smartiscan.notes.model.RtfStyle.TYPE_NORMAL, "正文内容")
+                )
+                val (det, rtf) = org.smartiscan.notes.model.NoteParagraph.serialize(src)
+                val rp = org.smartiscan.notes.model.NoteParagraph.parse(det, rtf)
+                check("para.roundtrip.types", rp.map { it.type } == src.map { it.type },
+                    "types=${rp.map { it.type }} det=$det rtf=$rtf")
+                check("para.roundtrip.texts", rp.filter { !it.isImage }.map { it.text } == listOf("标题文字", "正文内容"),
+                    "texts=${rp.map { it.text }}")
+                check("para.roundtrip.img", rp.getOrNull(1)?.image?.name == "Notes_x.jpg", "img=${rp.getOrNull(1)?.image?.name}")
+            }
+
+            // 26c. inline image tag with EMPTY rtf (share-imported notes) still renders as image
+            run {
+                val det2 = "<image w=100 h=200 describe= name=Notes_1.jpg>"
+                val rp2 = org.smartiscan.notes.model.NoteParagraph.parse(det2, "")
+                check("para.bareimg.split", rp2.size == 1 && rp2[0].isImage, "n=${rp2.size} img=${rp2.getOrNull(0)?.isImage}")
+                val det3 = "前文<image w=1 h=1 describe= name=Notes_y.jpg>后文"
+                val rp3 = org.smartiscan.notes.model.NoteParagraph.parse(det3, null)
+                check("para.bareimg.mixed", rp3.size == 3 && rp3[1].isImage && rp3[0].text == "前文" && rp3[2].text == "后文",
+                    "n=${rp3.size} types=${rp3.map { it.type }} texts=${rp3.map { it.text }}")
+            }
+
             // 36. markdown round-trip: title level, list, quote, todo, bold, centered
             run {
                 val md = "# 大标题\n- 列表项\n> 引用行\n- [x] 已完成\n普通 **粗体** 文本\n[居中行]"
