@@ -30,4 +30,10 @@
     <string name="rtf_button_bold">粗体</string>
     <string name="rtf_button_quite">引用</string>
     <string name="rtf_button_todo_list">待办事项</string>
+    <string name="share_menu_title">请选择操作</string>
+    <string name="share_copy_text">复制文字</string>
+    <string name="share_as_text">以文字形式分享</string>
+    <string name="share_as_image">以图片形式分享</string>
+    <string name="share_print">打印</string>
+    <string name="share_send_email">发送邮件</string>
 </resources>

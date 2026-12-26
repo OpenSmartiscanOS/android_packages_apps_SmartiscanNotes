@@ -397,25 +397,31 @@ class NotesActivity : Activity() {
             val hasImage = note.detail?.contains("<image ") == true
             val hasText = note.detail?.isNotBlank() == true
             main.post {
+                // A11 ShareCenterFragment.buildActionItems (新浪长微博 excluded per spec:
+                // cloud service out of scope): copy-text first when there is text,
+                // send-as-text only when the note has no image, then image/print/mail.
                 val items = ArrayList<String>()
                 val actions = ArrayList<() -> Unit>()
                 if (hasText) {
-                    items.add("复制文字")
+                    items.add(getString(org.smartiscan.notes.R.string.share_copy_text))
                     actions.add { copyNoteText() }
                 }
                 if (!hasImage) {
-                    items.add("以文字形式分享")
+                    items.add(getString(org.smartiscan.notes.R.string.share_as_text))
                     actions.add { shareAsText() }
                 }
-                items.add("以图片形式分享")
+                items.add(getString(org.smartiscan.notes.R.string.share_as_image))
                 actions.add { shareAsImage() }
-                items.add("打印")
+                items.add(getString(org.smartiscan.notes.R.string.share_print))
                 actions.add { printNote() }
-                items.add("发送邮件")
+                items.add(getString(org.smartiscan.notes.R.string.share_send_email))
                 actions.add { shareViaEmail() }
-                AlertDialog.Builder(this)
-                    .setItems(items.toTypedArray()) { _, which -> actions[which].invoke() }
-                    .show()
+                // first level is the A11 NotesActionMenu (smartisanos MenuDialog), NOT the
+                // system-target grid — that ChooserDialog is level two behind text/image/mail
+                val dlg = org.smartiscan.ui.app.MenuDialog(this)
+                dlg.setTitle(getString(org.smartiscan.notes.R.string.share_menu_title))
+                dlg.setItems(items.toTypedArray()) { _, which -> actions[which].invoke() }
+                dlg.show()
             }
         }
     }

@@ -30,4 +30,10 @@
     <string name="rtf_button_bold">Bold</string>
     <string name="rtf_button_quite">Quote</string>
     <string name="rtf_button_todo_list">To-do List</string>
+    <string name="share_menu_title">Actions</string>
+    <string name="share_copy_text">Copy Text</string>
+    <string name="share_as_text">Send as a Text</string>
+    <string name="share_as_image">Share as an Image</string>
+    <string name="share_print">Print</string>
+    <string name="share_send_email">Send Email</string>
 </resources>
