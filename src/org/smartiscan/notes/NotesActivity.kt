@@ -220,6 +220,7 @@ class NotesActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             Design.px(this, Dimen.ACTIONBAR_HEIGHT + Dimen.ACTIONBAR_SHADOW_HEIGHT)
         )
+        actionBar.visibility = View.GONE
         listPanel.enterSearchMode()
         bar.activate()
     }
@@ -227,6 +228,7 @@ class NotesActivity : Activity() {
     private fun exitSearchMode() {
         searchBar?.let { root.removeView(it) }
         searchBar = null
+        actionBar.visibility = View.VISIBLE
         listPanel.exitSearchMode()
     }
 

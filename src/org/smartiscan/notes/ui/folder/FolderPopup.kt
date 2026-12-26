@@ -2,13 +2,16 @@
  * Copyright (C) 2026 The Smartiscan Project
  * SPDX-License-Identifier: Apache-2.0
  *
- * Folder dropdown popup (A11 layout_notes_popup.xml + folder_list_item.xml):
- * drops from the title bar with an arrow pointing at the title — NOT a side
- * drawer. Shows preset folders first (1 all / 2 starred / 3 bin / 4 in-call)
- * then user folders, each with note count; the current folder carries a tick.
- * Bottom bar: 编辑 (edit mode toggle) | 新建文件夹. Edit mode shows multi-select
- * checkboxes + rename pencils and the delete affordance. Move-to-folder mode
- * shows the "移动到" caption instead of the edit controls.
+ * Folder dropdown popup (A11 layout_notes_popup.xml + folder_list_item.xml +
+ * FolderPopupWindow.java): drops from the title bar with an arrow pointing at
+ * the title — NOT a side drawer. Rows are filtered exactly as A11:
+ * a preset folder (2 starred / 3 bin / 4 in-call) only appears when its count
+ * is non-zero; all-notes and user folders always appear.
+ * Bottom bar is two ImageViews, not text: normal mode edit|add, edit mode
+ * back|delete — delete is alpha-76 disabled until at least one user folder is
+ * checked; edit itself is alpha-76 disabled when no user folder exists.
+ * Edit mode rows: user folders hide their icon and show checkbox + rename
+ * pencil; preset rows keep the icon (alpha 0.3) and never show select/rename.
  */
 package org.smartiscan.notes.ui.folder
 
@@ -21,7 +24,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -54,18 +56,26 @@ class FolderPopup(
     private val checked = HashSet<Int>()
 
     private lateinit var listView: ListView
-    private lateinit var editButton: TextView
-    private lateinit var deleteButton: TextView
+    private lateinit var leftAction: ImageView
+    private lateinit var rightAction: ImageView
     private lateinit var adapter: FolderAdapter
-
-    data class Row(val entry: NotesRepository.FolderEntry, val count: Int)
+    private var hasUserFolder = false
 
     fun show(anchor: View, folders: List<NotesRepository.FolderEntry>, counts: Map<Int, Int>, currentId: Int) {
-        this.folders = folders
         this.counts.putAll(counts)
         this.currentFolderId = currentId
         editMode = false
         checked.clear()
+
+        // A11 updateByCursor row filter: preset starred/bin/in-call rows appear
+        // only when their count is non-zero; id 1 and user folders always appear.
+        this.folders = folders.filter { f ->
+            f.id >= 0 && ((counts[f.id] ?: 0) > 0 ||
+                (f.id != NotesContract.FOLDER_STARRED &&
+                 f.id != NotesContract.FOLDER_RECYCLE_BIN &&
+                 f.id != NotesContract.FOLDER_IN_CALL))
+        }
+        hasUserFolder = this.folders.any { it.id >= NotesContract.FOLDER_USER_BASE }
 
         val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         // arrow pointing up at the title
@@ -104,66 +114,37 @@ class FolderPopup(
             LinearLayout.LayoutParams.MATCH_PARENT,
             0, 1f
         ))
-        // bottom bar
+        // divider above the bottom bar (A11: #e9e9e9 0.7dp)
+        val div = View(context).apply { setBackgroundColor(Color.parseColor("#e9e9e9")) }
+        body.addView(div, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, Design.px(context, 1.75f)))
+
+        // bottom action bar: two ImageViews (A11 menu_button_*), minHeight 46dp
         val bottom = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             minimumHeight = Design.px(context, Dimen.FOLDER_BOTTOM_MIN_HEIGHT)
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(Design.px(context, 40f), 0, Design.px(context, 40f), 0)
         }
-        editButton = TextView(context).apply {
-            text = "编辑"
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(0xcc, 0x87, 0x39))
+        leftAction = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
             setOnClickListener { toggleEdit() }
         }
-        deleteButton = TextView(context).apply {
-            text = "删除"
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(0xcc, 0x87, 0x39))
-            visibility = View.GONE
-            setOnClickListener {
-                if (checked.isNotEmpty()) {
-                    listener?.onDeleteFolders(checked.toList())
-                    dismiss()
-                }
-            }
-        }
-        val create = TextView(context).apply {
-            text = "新建文件夹"
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(0xcc, 0x87, 0x39))
-            gravity = Gravity.RIGHT
-            setOnClickListener {
-                listener?.onCreateFolder()
-                dismiss()
-            }
+        rightAction = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setOnClickListener { onRightAction() }
         }
         if (!moveMode) {
-            bottom.addView(editButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            bottom.addView(deleteButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                gravity = Gravity.CENTER
-            })
-        }
-        bottom.addView(create, LinearLayout.LayoutParams(
-            if (moveMode) 0 else 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-        ).apply { gravity = Gravity.RIGHT })
-        if (!moveMode) {
-            // divider above the bottom bar
-            val div = View(context).apply { setBackgroundColor(Color.parseColor("#e9e9e9")) }
-            body.addView(div, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, Design.px(context, 1.75f)))
+            bottom.addView(leftAction, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+            bottom.addView(rightAction, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        } else {
+            // move mode keeps a single centered create-folder action
+            bottom.addView(rightAction, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         }
         body.addView(bottom)
-        if (moveMode) {
-            editButton.visibility = View.GONE
-        }
         root.addView(body)
 
-        val width = Design.px(context, 760f)
+        // A11: screenWidth - 60dp*2 — on the 1080px design grid that is 780px
+        val width = Design.px(context, 780f)
         val height = (Design.shortSide(context) * 1.3f).toInt()
         popup = PopupWindow(root, width, height, true).apply {
             isOutsideTouchable = true
@@ -178,7 +159,20 @@ class FolderPopup(
         updateBottomState()
     }
 
+    private fun onRightAction() {
+        if (editMode) {
+            if (checked.isNotEmpty()) {
+                listener?.onDeleteFolders(checked.toList())
+                dismiss()
+            }
+        } else {
+            listener?.onCreateFolder()
+            dismiss()
+        }
+    }
+
     private fun toggleEdit() {
+        if (!editMode && !hasUserFolder) return
         editMode = !editMode
         checked.clear()
         adapter.notifyDataSetChanged()
@@ -186,12 +180,20 @@ class FolderPopup(
     }
 
     private fun updateBottomState() {
-        if (::editButton.isInitialized) {
-            editButton.text = if (editMode) "完成" else "编辑"
-        }
-        if (::deleteButton.isInitialized) {
-            deleteButton.visibility = if (editMode) View.VISIBLE else View.GONE
-        }
+        if (!::leftAction.isInitialized || !::rightAction.isInitialized) return
+        // A11 updateViewByEditState: left = edit/back, right = add/delete
+        leftAction.setImageDrawable(Theme.drawable(context,
+            if (editMode) "app.notes.folder.action_back" else "app.notes.folder.action_edit"))
+        rightAction.setImageDrawable(Theme.drawable(context,
+            if (editMode) "app.notes.folder.action_delete" else "app.notes.folder.action_add"))
+        // left enabled only when a user folder exists to edit (alpha 255/76)
+        val leftOn = editMode || hasUserFolder
+        leftAction.imageAlpha = if (leftOn) 255 else 76
+        leftAction.isEnabled = leftOn
+        // right enabled in normal mode, or in edit mode once anything is checked
+        val rightOn = !editMode || checked.isNotEmpty()
+        rightAction.imageAlpha = if (rightOn) 255 else 76
+        rightAction.isEnabled = rightOn
     }
 
     fun dismiss() {
@@ -216,6 +218,8 @@ class FolderPopup(
                 editable = f.id >= NotesContract.FOLDER_USER_BASE,
                 onCheck = { isChecked ->
                     if (isChecked) checked.add(f.id) else checked.remove(f.id)
+                    updateBottomState()
+                    adapter.notifyDataSetChanged()
                 },
                 onPick = {
                     listener?.onFolderPicked(f.id, f.title ?: "")
@@ -313,14 +317,35 @@ class FolderRowView(context: Context) : RelativeLayout(context) {
 
         tick.setImageDrawable(Theme.drawable(context, "app.notes.folder.ic_selected"))
         tick.visibility = if (!editMode && selected) VISIBLE else GONE
-        pencil.setImageDrawable(Theme.drawable(context, "app.notes.folder.ic_rename"))
-        pencil.visibility = if (editMode && editable) VISIBLE else GONE
+
+        if (editable) {
+            // user folder row, A11 bindViewHolder else-branch: edit mode hides the
+            // folder icon and shows the checkbox + rename pencil instead
+            pencil.setImageDrawable(Theme.drawable(context, "app.notes.folder.ic_rename"))
+            pencil.visibility = if (editMode) VISIBLE else INVISIBLE
+            checkbox.visibility = if (editMode) VISIBLE else GONE
+            icon.visibility = if (editMode) INVISIBLE else VISIBLE
+            icon.alpha = 1.0f
+            checkbox.setImageDrawable(Theme.drawable(context, "app.notes.folder.tick"))
+            // the tick key is a stateful pair (empty circle / checked tick); ImageView
+            // is not checkable, so inject the checked state into its drawable state
+            checkbox.setImageState(if (checked) intArrayOf(android.R.attr.state_checked) else intArrayOf(), true)
+            checkbox.alpha = 1.0f
+        } else {
+            // preset row, A11 setupDefaultFolder: never rename/select, icon always
+            // visible — dimmed to 0.3 in edit mode — and the row loses its pressed
+            // background while editing
+            pencil.visibility = INVISIBLE
+            checkbox.visibility = GONE
+            icon.visibility = VISIBLE
+            icon.alpha = if (editMode) 0.3f else 1.0f
+        }
         pencil.setOnClickListener { onRename() }
 
-        checkbox.visibility = if (editMode && editable) VISIBLE else GONE
-        checkbox.setImageDrawable(Theme.drawable(context, "app.notes.select.check"))
-        checkbox.alpha = if (checked) 1.0f else 0.3f
         if (editMode) {
+            // edit-mode row tap toggles the checkbox without dismissing (the A11
+            // dismiss path is driven by the outer item listener picking a folder;
+            // toggling must not close the popup or the selection is reset)
             setOnClickListener { if (editable) onCheck(!checked) }
         } else {
             setOnClickListener { onPick() }

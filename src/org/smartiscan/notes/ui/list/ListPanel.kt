@@ -277,17 +277,26 @@ class ListPanel(context: Context) : FrameLayout(context) {
         searchMode = true
         searchKey = ""
         searchHeader?.visibility = GONE
+        applySearchDim()
         reload()
     }
 
     fun updateSearchKey(key: String) {
         searchKey = key
+        applySearchDim()
         reload()
+    }
+
+    private fun applySearchDim() {
+        // dimmed mask over the list while nothing has been typed yet
+        foreground = if (searchMode && searchKey.isNullOrEmpty())
+            android.graphics.drawable.ColorDrawable(0xA0000000.toInt()) else null
     }
 
     fun exitSearchMode() {
         searchMode = false
         searchKey = null
+        foreground = null
         searchHeader?.visibility = VISIBLE
         reload()
     }
