@@ -33,43 +33,53 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         val root = android.widget.FrameLayout(this)
         val scroll = ScrollView(this).apply {
-            background = Theme.tiled(this@SettingsActivity, "app.notes.bg.page")
+            background = Theme.tiled(this@SettingsActivity, "app.notes.settings.bg")
+                ?: Theme.tiled(this@SettingsActivity, "app.notes.bg.page")
             isFillViewport = true
         }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            // A11 setting_item_content_top 61.3dp — clears the overlaid title bar
+            setPadding(0, Design.px(this@SettingsActivity, 153f), 0, 0)
         }
 
         // ---- format mode section
-        column.addView(sectionLabel("排版模式"))
-        itemPlain = checkItem("纯文本")
-        itemRtf = checkItem("富文本")
-        itemMarkdown = checkItem("Markdown")
+        column.addView(sectionLabel(getString(R.string.setting_format_mode)))
+        itemPlain = checkItem(getString(R.string.no_text_format_txt))
+        itemRtf = checkItem(getString(R.string.rich_text_format_txt))
+        itemMarkdown = checkItem(getString(R.string.markdown_format_txt))
+        itemPlain.groupPosition = org.smartiscan.ui.widget.ListItem.GroupPosition.TOP
+        itemRtf.groupPosition = org.smartiscan.ui.widget.ListItem.GroupPosition.MIDDLE
+        itemMarkdown.groupPosition = org.smartiscan.ui.widget.ListItem.GroupPosition.BOTTOM
         column.addView(itemPlain)
         column.addView(itemRtf)
         column.addView(itemMarkdown)
 
         // ---- legal section
-        column.addView(sectionLabel("法律信息"))
+        column.addView(sectionLabel(getString(R.string.low_info)))
+        val agreement = ListItemText(this).apply {
+            title = getString(R.string.user_agreement)
+            setOnClickListener { showLegal(getString(R.string.user_agreement), PRIVACY_TEXT) }
+        }
         val privacy = ListItemText(this).apply {
-            title = "隐私说明"
-            setOnClickListener { showLegal("隐私说明", PRIVACY_TEXT) }
+            title = getString(R.string.privacy_policy)
+            setOnClickListener { showLegal(getString(R.string.privacy_policy), LICENSE_TEXT) }
         }
-        val license = ListItemText(this).apply {
-            title = "开源许可"
-            setOnClickListener { showLegal("开源许可", LICENSE_TEXT) }
-        }
+        agreement.groupPosition = org.smartiscan.ui.widget.ListItem.GroupPosition.TOP
+        privacy.groupPosition = org.smartiscan.ui.widget.ListItem.GroupPosition.BOTTOM
+        column.addView(agreement)
         column.addView(privacy)
-        column.addView(license)
 
         scroll.addView(column)
         root.addView(scroll)
 
         // title bar overlay
         val titleBar = TitleBar(this).apply {
-            setTitle("便签设置")
+            setTitle(R.string.settings_title)
             val back = addLeftIcon("widget.titlebar.back")
             back.setOnClickListener { finish() }
+            // A11 NotesSettingActivity: framework standard_icon_complete (dark check on the white bar)
+            addRightIcon("widget.titlebar.complete").setOnClickListener { finish() }
         }
         root.addView(titleBar)
         setContentView(root)
@@ -113,7 +123,7 @@ class SettingsActivity : Activity() {
         org.smartiscan.ui.app.AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage(body)
-            .setPositiveButton("确定", null)
+            .setPositiveButton(getString(R.string.dialog_ok), null)
             .show()
     }
 

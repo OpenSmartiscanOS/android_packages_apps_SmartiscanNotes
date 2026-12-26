@@ -15,4 +15,13 @@
     <string name="delete">Delete</string>
     <string name="search">Search</string>
     <string name="phone_detail_text_count">%1$d Words</string>
+    <string name="settings_title">Settings</string>
+    <string name="setting_format_mode">Default Format Mode</string>
+    <string name="no_text_format_txt">None</string>
+    <string name="rich_text_format_txt">Rich Text Mode</string>
+    <string name="markdown_format_txt">Markdown Mode</string>
+    <string name="low_info">Legal Information</string>
+    <string name="user_agreement">Notes User Agreement</string>
+    <string name="privacy_policy">Notes Privacy Policies</string>
+    <string name="dialog_ok">OK</string>
 </resources>

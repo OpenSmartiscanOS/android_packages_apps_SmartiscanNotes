@@ -15,4 +15,13 @@
     <string name="delete">删除</string>
     <string name="search">快速搜索关键字</string>
     <string name="phone_detail_text_count">%1$d 字</string>
+    <string name="settings_title">设置</string>
+    <string name="setting_format_mode">默认排版模式</string>
+    <string name="no_text_format_txt">无</string>
+    <string name="rich_text_format_txt">富文本模式</string>
+    <string name="markdown_format_txt">Markdown 模式</string>
+    <string name="low_info">法律信息</string>
+    <string name="user_agreement">便签用户协议</string>
+    <string name="privacy_policy">便签隐私政策</string>
+    <string name="dialog_ok">确定</string>
 </resources>

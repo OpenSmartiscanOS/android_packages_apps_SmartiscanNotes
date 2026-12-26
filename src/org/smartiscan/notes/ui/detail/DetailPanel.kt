@@ -134,16 +134,25 @@ class DetailPanel(context: Context) : FrameLayout(context) {
             gravity = android.view.Gravity.CENTER
             maxWidth = Design.px(context, 225f)
             setSingleLine()
+            // A11 folder_move: folder_more.9.png chip background carrying the dropdown glyph
+            background = Theme.drawable(context, "app.notes.folder.more_bg")
         }
         timeView = TextView(context).apply {
             id = generateViewId()
             textSize = 10f
             setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
+            // A11: drawableRight separators detail_page_header_line / _with_lock
+            val sep = Theme.drawable(context, "app.notes.detail.header_line")
+            sep?.setBounds(0, 0, sep.intrinsicWidth, sep.intrinsicHeight)
+            setCompoundDrawables(null, null, sep, null)
+            compoundDrawablePadding = Design.px(context, 12.5f)
         }
         countView = TextView(context).apply {
             id = generateViewId()
             textSize = 10f
             setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
+            // A11 showLock: the count trailing drawable exists ONLY for secure notes
+            // (detail_page_header_line_with_lock); plain notes carry no drawable at all.
         }
         starBox = CheckBox(context).apply {
             id = generateViewId()
