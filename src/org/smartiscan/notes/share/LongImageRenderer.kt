@@ -80,22 +80,52 @@ object LongImageRenderer {
         // A11 removeLastNormalEnter: trailing blank text paragraphs are trimmed off the image
         val effective = paragraphs.dropLastWhile { !it.isImage && it.text.isBlank() }
         var anyContent = false
-        for (p in effective) {
+        fun addRow(v: View) {
+            // rows span the full content width (centered paragraphs, icon x positions
+            // and the quote sign all measure against the row's left edge)
+            body.addView(v, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        var i = 0
+        while (i < effective.size) {
+            val p = effective[i]
             if (p.isImage) {
-                val row = buildImageRow(printContext, p.image ?: continue)
+                val row = p.image?.let { buildImageRow(printContext, it) }
                 if (row != null) {
-                    body.addView(row)
+                    addRow(row)
                     anyContent = true
                 }
-            } else {
-                if (p.text.isEmpty() && effective.size > 1) {
-                    // preserve blank paragraphs as vertical spacing
-                    body.addView(buildTextRow(printContext, p))
-                    continue
-                }
-                body.addView(buildTextRow(printContext, p))
-                if (p.text.isNotEmpty()) anyContent = true
+                i++
+                continue
             }
+            if (p.type == RtfStyle.TYPE_QUOTE) {
+                // A11 RTFQuoteParagraph: one quote sign covers a whole run of contiguous
+                // quote paragraphs — merge the run into a single row so the ninepatch
+                // stretches across it exactly like the mixed view's line flow
+                val texts = StringBuilder(p.text)
+                val bolds = ArrayList(p.bold)
+                var centered = p.centered
+                var j = i + 1
+                while (j < effective.size && !effective[j].isImage && effective[j].type == RtfStyle.TYPE_QUOTE) {
+                    val q = effective[j]
+                    val offset = texts.length + 1
+                    for (r in q.bold) bolds.add(RtfStyle.NoteRange(r.start + offset, r.length))
+                    texts.append("\n").append(q.text)
+                    centered = centered || q.centered
+                    j++
+                }
+                val merged = NoteParagraph(RtfStyle.TYPE_QUOTE, texts.toString()).apply {
+                    bold.addAll(bolds)
+                    this.centered = centered
+                }
+                addRow(buildTextRow(printContext, merged))
+                if (merged.text.isNotEmpty()) anyContent = true
+                i = j
+                continue
+            }
+            addRow(buildTextRow(printContext, p))
+            if (p.text.isNotEmpty()) anyContent = true
+            i++
         }
         if (!anyContent) return null
 
@@ -131,21 +161,55 @@ object LongImageRenderer {
     private fun dp(c: Context, v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.resources.displayMetrics).toInt()
 
+    /** Text row that draws the A11 first-line icon in front of the text:
+     *  list bullet circle, todo checkbox bitmap, or the quote ninepatch bar.
+     *  Positions follow the A11 Preview paragraph drawables: x is absolute in
+     *  the row, y is relative to the first line baseline. */
+    private class PreviewRowView(c: Context) : TextView(c) {
+        var bulletDot: Paint? = null
+        var bulletX = 0f
+        var bulletOffsetY = 0f
+        var bulletR = 0f
+        var checkbox: android.graphics.drawable.Drawable? = null
+        var checkboxX = 0
+        var checkboxOffsetY = 0
+        var quoteBar: android.graphics.drawable.Drawable? = null
+        var quoteX = 0
+
+        override fun onDraw(canvas: Canvas) {
+            val l = layout
+            if (l != null && l.lineCount > 0) {
+                val baseline = l.getLineBaseline(0).toFloat()
+                checkbox?.let { d ->
+                    val top = (baseline - checkboxOffsetY).toInt()
+                    d.setBounds(checkboxX, top, checkboxX + d.intrinsicWidth, top + d.intrinsicHeight)
+                    d.draw(canvas)
+                }
+                bulletDot?.let { paint ->
+                    canvas.drawCircle(bulletX, baseline - bulletOffsetY, bulletR, paint)
+                }
+                quoteBar?.let { d ->
+                    // A11 RTFQuoteParagraph: the bar spans the paragraph's full line height;
+                    // contiguous quote rows tile seamlessly since rows have no vertical gaps
+                    val top = l.getLineTop(0) + paddingTop
+                    val bottom = l.getLineBottom(l.lineCount - 1) + paddingTop
+                    d.setBounds(quoteX, top, quoteX + d.intrinsicWidth, bottom)
+                    d.draw(canvas)
+                }
+            }
+            super.onDraw(canvas)
+        }
+    }
+
     private fun buildTextRow(c: Context, p: NoteParagraph): View {
-        val tv = TextView(c)
+        val tv = PreviewRowView(c)
         val spanned = SpannableString(p.text)
         for (r in p.bold) {
             val s = r.start.coerceIn(0, spanned.length)
             val e = (r.start + r.length).coerceIn(0, spanned.length)
             if (s < e) spanned.setSpan(StyleSpan(Typeface.BOLD), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        // list/todo prefixes render ahead of the spanned body
-        val display: CharSequence = when (p.type) {
-            RtfStyle.TYPE_LIST -> android.text.TextUtils.concat("· ", spanned)
-            RtfStyle.TYPE_TODO -> android.text.TextUtils.concat(if (p.checked) "☑ " else "☐ ", spanned)
-            else -> spanned
-        }
-        tv.text = display
+        tv.text = spanned
         // A11 rtftext_view_item: titles size by level (titleBig/Middle/Small), everything
         // else shares preview_detail_text_size 12dp — quotes differ by color+indent only
         tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, when (p.type) {
@@ -164,12 +228,35 @@ object LongImageRenderer {
         val pad = dp(c, 7f)
         val indent = dp(c, when (p.type) {
             RtfStyle.TYPE_LIST, RtfStyle.TYPE_TODO -> 23.71f - 7f
-            RtfStyle.TYPE_QUOTE -> 25f - 7f
+            RtfStyle.TYPE_QUOTE -> 23.7f - 7f
             else -> 0f
         })
         tv.setPadding(pad + indent, 0, pad, 0)
         tv.setLineSpacing(TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, 5.5f, c.resources.displayMetrics), 1.0f)
+        when (p.type) {
+            RtfStyle.TYPE_LIST -> {
+                // A11 RTFListParagraph: spot circle #e5ddca r=2.5dp at (13.14dp, baseline-3.9dp)
+                tv.bulletDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0xe5, 0xdd, 0xca) }
+                tv.bulletX = dp(c, 13.14f).toFloat()
+                tv.bulletOffsetY = dp(c, 3.9f).toFloat()
+                tv.bulletR = dp(c, 2.5f).toFloat()
+            }
+            RtfStyle.TYPE_TODO -> {
+                // A11 RTFTodoParagraph: checkbox bitmap at (x=-1dp, baseline-18.72dp), intrinsic
+                // size; checked paragraphs render the light icon with the text dimmed to alpha 76
+                val key = if (p.checked) "app.notes.longimage.ic_gtasks_light" else "app.notes.longimage.ic_gtasks"
+                tv.checkbox = Theme.drawable(c, key)
+                tv.checkboxX = dp(c, -1f)
+                tv.checkboxOffsetY = dp(c, 18.72f)
+                if (p.checked) tv.setTextColor(Color.argb(76, 0x66, 0x52, 0x3d))
+            }
+            RtfStyle.TYPE_QUOTE -> {
+                // A11 RTFQuoteParagraph: note_quote_preview_sign ninepatch bar at x=7dp
+                tv.quoteBar = Theme.drawable(c, "app.notes.longimage.quote_sign")
+                tv.quoteX = dp(c, 7f)
+            }
+        }
         return tv
     }
 
