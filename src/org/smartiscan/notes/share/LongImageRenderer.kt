@@ -3,17 +3,24 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Long-image (长图) renderer — A11 ShareImageGeneratorImpl/ImageGenerator:
- *  - layout happens inside a 480dpi configuration context so dp==px*3 at 1080 width
- *  - the note detail is split into text/image segments by the <image> tags; text
- *    goes into TwoSideAlign-style text views (12dp, padding 7dp, lineSpacingExtra
- *    5.5dp), images into white-framed rows with an 11dp centered describe line
- *  - everything stacks inside the weibo_background stationery ninepatch whose
- *    bottom edge carries the baked signature — never drawn as a separate view
- *  - measure at exactly 1080px width, cap at config_longweibo_maxline lines,
- *    layout and draw into a Bitmap.Config.RGB_565 bitmap
- * RTF preview: title paragraphs render larger+bold, quote paragraphs in the
- * quote color, centered paragraphs centered, bold ranges as bold spans, list
- * paragraphs prefixed with the bullet, todo with the checkbox glyph.
+ *  - layout happens inside a 480dpi configuration context so dp==px*3
+ *  - output width is 990px — the A11 weibo_body_view is wrap_content and collapses
+ *    onto the weibo_background ninepatch minimum width (A11 empirical: constant 990
+ *    for both short and full-width content)
+ *  - contiguous text paragraphs flow inside ONE Preview-like view: manual baseline
+ *    flow starting at two_side_align_view_start_y(14dp), lineHeight per paragraph
+ *    = fontHeight(descent-top) + lineSpacingExtra(5.5dp)*1.2, paragraph gap
+ *    0.6*lineHeight after a RETURN-ending non-empty paragraph followed by a
+ *    non-empty paragraph
+ *  - first-line icons (list bullet, todo checkbox, quote sign) draw at absolute x
+ *    in the flow coordinate space like A11 PreviewParagraph.drawFirstLineIcon;
+ *    the quote ninepatch spans baseline-fontHeight .. +lines*lineHeight and is
+ *    drawn per paragraph (A11 empirically: independently styled contiguous quotes
+ *    each draw their own sign — the same-style-object merge never occurs through
+ *    the serialization round-trip)
+ *  - wide CJK lines justify to both edges like NotesLineParser/TwoSideAlign
+ *  - measure at 990px, cap at config_longweibo_maxline(501) x line height, draw
+ *    into a Bitmap.Config.RGB_565 bitmap
  */
 package org.smartiscan.notes.share
 
@@ -25,10 +32,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.text.Layout
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -46,7 +49,7 @@ import org.smartiscan.notes.model.RtfStyle
 import org.smartiscan.notes.ui.Theme
 
 object LongImageRenderer {
-    const val WIDTH = 1080
+    const val WIDTH = 990
     const val MAX_HEIGHT = 20000
     private const val MAX_LINES = 501
 
@@ -81,8 +84,6 @@ object LongImageRenderer {
         val effective = paragraphs.dropLastWhile { !it.isImage && it.text.isBlank() }
         var anyContent = false
         fun addRow(v: View) {
-            // rows span the full content width (centered paragraphs, icon x positions
-            // and the quote sign all measure against the row's left edge)
             body.addView(v, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
@@ -98,38 +99,21 @@ object LongImageRenderer {
                 i++
                 continue
             }
-            if (p.type == RtfStyle.TYPE_QUOTE) {
-                // A11 RTFQuoteParagraph: one quote sign covers a whole run of contiguous
-                // quote paragraphs — merge the run into a single row so the ninepatch
-                // stretches across it exactly like the mixed view's line flow
-                val texts = StringBuilder(p.text)
-                val bolds = ArrayList(p.bold)
-                var centered = p.centered
-                var j = i + 1
-                while (j < effective.size && !effective[j].isImage && effective[j].type == RtfStyle.TYPE_QUOTE) {
-                    val q = effective[j]
-                    val offset = texts.length + 1
-                    for (r in q.bold) bolds.add(RtfStyle.NoteRange(r.start + offset, r.length))
-                    texts.append("\n").append(q.text)
-                    centered = centered || q.centered
-                    j++
-                }
-                val merged = NoteParagraph(RtfStyle.TYPE_QUOTE, texts.toString()).apply {
-                    bold.addAll(bolds)
-                    this.centered = centered
-                }
-                addRow(buildTextRow(printContext, merged))
-                if (merged.text.isNotEmpty()) anyContent = true
-                i = j
-                continue
+            // A11 ImageGenerator: contiguous text paragraphs share one Preview flow view
+            val run = ArrayList<NoteParagraph>()
+            var j = i
+            while (j < effective.size && !effective[j].isImage) {
+                run.add(effective[j])
+                j++
             }
-            addRow(buildTextRow(printContext, p))
-            if (p.text.isNotEmpty()) anyContent = true
-            i++
+            addRow(TextFlowView(printContext, run))
+            if (run.any { it.text.isNotEmpty() }) anyContent = true
+            i = j
         }
         if (!anyContent) return null
 
-        // measure at exactly 1080px width
+        // A11 measures weibo_body_view with an AT_MOST spec derived from 1080 and the
+        // wrap_content collapses onto the ninepatch minimum width — constant 990.
         val wSpec = View.MeasureSpec.makeMeasureSpec(WIDTH, View.MeasureSpec.EXACTLY)
         val hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         body.measure(wSpec, hSpec)
@@ -141,11 +125,11 @@ object LongImageRenderer {
         lastOverflow = height > MAX_LINES * lineH
         if (lastOverflow) return null
         body.layout(0, 0, WIDTH, height)
-        for (i in 0 until body.childCount) {
-            val row = body.getChildAt(i)
+        for (i2 in 0 until body.childCount) {
+            val row = body.getChildAt(i2)
             if (row is RelativeLayout) {
-                for (j in 0 until row.childCount) {
-                    val v = row.getChildAt(j)
+                for (k in 0 until row.childCount) {
+                    val v = row.getChildAt(k)
                     if (v is TextView && v.maxEms == 15) {
                         v.gravity = if (v.lineCount > 1) Gravity.LEFT else Gravity.CENTER
                     }
@@ -158,106 +142,283 @@ object LongImageRenderer {
         return Result(bmp, lineOverflow = false)
     }
 
-    private fun dp(c: Context, v: Float): Int =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.resources.displayMetrics).toInt()
+    private fun dp(c: Context, v: Float): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.resources.displayMetrics)
 
-    /** Text row that draws the A11 first-line icon in front of the text:
-     *  list bullet circle, todo checkbox bitmap, or the quote ninepatch bar.
-     *  Positions follow the A11 Preview paragraph drawables: x is absolute in
-     *  the row, y is relative to the first line baseline. */
-    private class PreviewRowView(c: Context) : TextView(c) {
-        var bulletDot: Paint? = null
-        var bulletX = 0f
-        var bulletOffsetY = 0f
-        var bulletR = 0f
-        var checkbox: android.graphics.drawable.Drawable? = null
-        var checkboxX = 0
-        var checkboxOffsetY = 0
-        var quoteBar: android.graphics.drawable.Drawable? = null
-        var quoteX = 0
+    /** A11 Preview: contiguous text paragraphs drawn in a manual vertical baseline flow. */
+    private class TextFlowView(c: Context, val paragraphs: List<NoteParagraph>) : View(c) {
+        private val startY = dp(c, 14f)          // two_side_align_view_start_y — first baseline
+        private val padL = dp(c, 7f)             // preview_detail_text_padding
+        private val padR = dp(c, 7f)
+        private val spacingExtra = dp(c, 5.5f)
+        private val mult = 1.2f                  // Preview.MULT
+
+        private class PP {
+            lateinit var paint: TextPaintCompat
+            lateinit var boldPaint: TextPaintCompat
+            var lines = listOf<Line>()
+            var lineHeight = 0f
+            var fontHeight = 0f
+            var drawX = 0f
+            var type = 0
+            var centered = false
+            var checked = false
+        }
+        class TextPaintCompat(val p: Paint)
+        private class Line(val text: String, val start: Int, val endsWithNewline: Boolean, val width: Float)
+
+        private val pps = ArrayList<PP>()
+        private var contentHeight = 0f
+
+        init {
+            for (para in paragraphs) {
+                val pp = PP()
+                pp.type = para.type
+                pp.centered = para.centered
+                pp.checked = para.checked
+                val sizeDp = when (para.type) {
+                    RtfStyle.TYPE_TITLE -> when (para.level) {
+                        2 -> 15f
+                        3 -> 13.33f
+                        else -> 16.66f
+                    }
+                    else -> 12f
+                }
+                val px = dp(c, sizeDp)
+                val color = when {
+                    para.type == RtfStyle.TYPE_QUOTE -> Color.argb(0xcd, 0x9e, 0x86, 0x6c)
+                    para.type == RtfStyle.TYPE_TODO && para.checked -> Color.argb(76, 0x66, 0x52, 0x3d)
+                    else -> Color.rgb(0x66, 0x52, 0x3d)
+                }
+                val bold = para.type == RtfStyle.TYPE_TITLE
+                pp.paint = TextPaintCompat(Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = px
+                    this.color = color
+                    typeface = Typeface.create(Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
+                })
+                pp.boldPaint = TextPaintCompat(Paint(pp.paint.p)).apply {
+                    p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+                // A11 RTFPreviewParagraph.calFontHeight quirk: paragraphs WITHOUT bold
+                // spans measure fontHeight from the BOLD paint, paragraphs with bolds
+                // from the normal paint (inverted-looking but verbatim A11)
+                val fmSrc = if (para.bold.isEmpty()) pp.boldPaint.p else pp.paint.p
+                val fm = fmSrc.fontMetrics
+                pp.fontHeight = fm.descent - fm.top
+                pp.lineHeight = pp.fontHeight + spacingExtra * mult
+                pp.drawX = when (para.type) {
+                    RtfStyle.TYPE_LIST, RtfStyle.TYPE_TODO -> dp(c, 23.71f)
+                    RtfStyle.TYPE_QUOTE -> dp(c, 23.7f)
+                    else -> padL
+                }
+                pps.add(pp)
+            }
+        }
+
+        /** greedy line breaking with the core A11 NotesLineParser rules:
+         *  never break inside a latin word/number run, never start a line with
+         *  closing punctuation, explicit \n always breaks. */
+        private fun breakLines(paint: Paint, text: String, avail: Float): List<Line> {
+            val out = ArrayList<Line>()
+            var pos = 0
+            while (pos < text.length) {
+                val nl = text.indexOf('\n', pos).let { if (it < 0) text.length else it }
+                var segmentEnd = nl
+                var sub = pos
+                while (sub < segmentEnd) {
+                    val remaining = text.substring(sub, segmentEnd)
+                    var n = paint.breakText(remaining, true, avail, null)
+                    if (n <= 0) n = 1
+                    if (sub + n < segmentEnd) {
+                        // backtrack out of a latin word run
+                        val atBreak = remaining[n - 1]
+                        val after = remaining[n]
+                        if (isLatin(atBreak) && isLatin(after)) {
+                            var b = n - 1
+                            while (b > 0 && isLatin(remaining[b - 1])) b--
+                            if (b > 0) n = b else n = paint.breakText(remaining, true, avail, null).coerceAtLeast(1)
+                        }
+                        // don't start the next line with closing punctuation — pull it back hmm—
+                        // (A11 isNotLineStart set; approximate with common CJK/ASCII closers)
+                        while (n > 1 && sub + n < segmentEnd && isNotLineStart(remaining[n])) n--
+                    }
+                    val lineText = remaining.substring(0, n)
+                    out.add(Line(lineText, sub, false, paint.measureText(lineText)))
+                    sub += n
+                }
+                if (nl < text.length) {
+                    // explicit newline closes the visual line (possibly empty)
+                    if (segmentEnd == pos) {
+                        out.add(Line("", pos, true, 0f))
+                    } else {
+                        val last = out.lastOrNull()
+                        if (last != null && last.start + last.text.length == segmentEnd) {
+                            out[out.size - 1] = Line(last.text, last.start, true, last.width)
+                        }
+                    }
+                    pos = nl + 1
+                    if (pos >= text.length) break
+                } else break
+            }
+            if (out.isEmpty()) out.add(Line("", 0, false, 0f))
+            return out
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val w = View.MeasureSpec.getSize(widthMeasureSpec)
+            // A11 measureMaxWidth: AT_MOST clamps to the full offered width
+            val lineWidth = w - padL - padR
+            var y = startY
+            for (idx in pps.indices) {
+                val pp = pps[idx]
+                val para = paragraphs[idx]
+                pp.lines = breakLines(pp.paint.p, para.text, lineWidth - pp.drawX)
+                val ph = if (pp.lines.isEmpty()) pp.lineHeight else pp.lineHeight * pp.lines.size
+                y += ph
+                if (idx < pps.size - 1 && para.text.isNotBlank() && paragraphs[idx + 1].text.isNotBlank()) {
+                    y += pp.lineHeight * 0.6f
+                }
+            }
+            // A11 measureHeight sums lineHeights + paragraph spaces only — the first
+            // baseline offset startY is absorbed by the first line's ascent and there
+            // is no descent tail: bottom slack is lineHeight - descent - startY
+            contentHeight = y - startY
+            setMeasuredDimension(w, contentHeight.toInt())
+        }
 
         override fun onDraw(canvas: Canvas) {
-            val l = layout
-            if (l != null && l.lineCount > 0) {
-                val baseline = l.getLineBaseline(0).toFloat()
-                checkbox?.let { d ->
-                    val top = (baseline - checkboxOffsetY).toInt()
-                    d.setBounds(checkboxX, top, checkboxX + d.intrinsicWidth, top + d.intrinsicHeight)
-                    d.draw(canvas)
-                }
-                bulletDot?.let { paint ->
-                    canvas.drawCircle(bulletX, baseline - bulletOffsetY, bulletR, paint)
-                }
-                quoteBar?.let { d ->
-                    // A11 RTFQuoteParagraph: the bar spans the paragraph's full line height;
-                    // contiguous quote rows tile seamlessly since rows have no vertical gaps
-                    val top = l.getLineTop(0) + paddingTop
-                    val bottom = l.getLineBottom(l.lineCount - 1) + paddingTop
-                    d.setBounds(quoteX, top, quoteX + d.intrinsicWidth, bottom)
-                    d.draw(canvas)
-                }
-            }
             super.onDraw(canvas)
+            var baseline = startY
+            for (idx in pps.indices) {
+                val pp = pps[idx]
+                val para = paragraphs[idx]
+                // first-line icons at absolute x in the flow coordinate space
+                when (pp.type) {
+                    RtfStyle.TYPE_LIST -> {
+                        val paint = bulletPaint ?: Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.rgb(0xe5, 0xdd, 0xca)
+                        }.also { bulletPaint = it }
+                        canvas.drawCircle(dp(context, 13.14f), baseline - dp(context, 3.9f), dp(context, 2.5f), paint)
+                    }
+                    RtfStyle.TYPE_TODO -> {
+                        val key = if (pp.checked) "app.notes.longimage.ic_gtasks_light" else "app.notes.longimage.ic_gtasks"
+                        val d = (if (pp.checked) todoLight else todoNormal) ?: Theme.drawable(context, key)?.also {
+                            if (pp.checked) todoLight = it else todoNormal = it
+                        }
+                        d?.let {
+                            val top = (baseline - dp(context, 18.72f)).toInt()
+                            val x = dp(context, -1f).toInt()
+                            it.setBounds(x, top, x + it.intrinsicWidth, top + it.intrinsicHeight)
+                            it.draw(canvas)
+                        }
+                    }
+                    RtfStyle.TYPE_QUOTE -> {
+                        val d = quoteSign ?: Theme.drawable(context, "app.notes.longimage.quote_sign")?.also { quoteSign = it }
+                        d?.let {
+                            // A11: top = baseline - fontHeight, height = lines*lineHeight
+                            val top = (baseline - pp.fontHeight).toInt()
+                            val x = dp(context, 7f).toInt()
+                            val bottom = (baseline - pp.fontHeight + pp.lineHeight * pp.lines.size).toInt()
+                            it.setBounds(x, top, x + it.intrinsicWidth, bottom)
+                            it.draw(canvas)
+                        }
+                    }
+                }
+                // text lines
+                var lineStart = 0
+                for (line in pp.lines) {
+                    drawLine(canvas, pp, para, line, lineStart, baseline)
+                    lineStart += line.text.length
+                    baseline += pp.lineHeight
+                }
+                if (idx < pps.size - 1 && para.text.isNotBlank() && paragraphs[idx + 1].text.isNotBlank()) {
+                    baseline += pp.lineHeight * 0.6f
+                }
+            }
         }
-    }
 
-    private fun buildTextRow(c: Context, p: NoteParagraph): View {
-        val tv = PreviewRowView(c)
-        val spanned = SpannableString(p.text)
-        for (r in p.bold) {
-            val s = r.start.coerceIn(0, spanned.length)
-            val e = (r.start + r.length).coerceIn(0, spanned.length)
-            if (s < e) spanned.setSpan(StyleSpan(Typeface.BOLD), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        tv.text = spanned
-        // A11 rtftext_view_item: titles size by level (titleBig/Middle/Small), everything
-        // else shares preview_detail_text_size 12dp — quotes differ by color+indent only
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, when (p.type) {
-            RtfStyle.TYPE_TITLE -> when (p.level) {
-                2 -> 15f
-                3 -> 13.33f
-                else -> 16.66f
+        private fun drawLine(canvas: Canvas, pp: PP, para: NoteParagraph, line: Line, lineStartInPara: Int, baseline: Float) {
+            val avail = width - padL - padR - pp.drawX
+            var x = pp.drawX
+            if (pp.centered) {
+                x = (width - line.width) / 2f
             }
-            else -> 12f
-        })
-        tv.setTextColor(if (p.type == RtfStyle.TYPE_QUOTE) Color.argb(0xcd, 0x9e, 0x86, 0x6c) else Color.rgb(0x66, 0x52, 0x3d))
-        if (p.type == RtfStyle.TYPE_TITLE) tv.typeface = Typeface.DEFAULT_BOLD
-        tv.gravity = if (p.centered) Gravity.CENTER_HORIZONTAL else Gravity.TOP
-        // A11 convert_to_picture_preview_weibo_text_item: paddingLeft/Right are exactly
-        // preview_detail_text_padding (7dp); TwoSideAlignView draws at getPaddingLeft().
-        val pad = dp(c, 7f)
-        val indent = dp(c, when (p.type) {
-            RtfStyle.TYPE_LIST, RtfStyle.TYPE_TODO -> 23.71f - 7f
-            RtfStyle.TYPE_QUOTE -> 23.7f - 7f
-            else -> 0f
-        })
-        tv.setPadding(pad + indent, 0, pad, 0)
-        tv.setLineSpacing(TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP, 5.5f, c.resources.displayMetrics), 1.0f)
-        when (p.type) {
-            RtfStyle.TYPE_LIST -> {
-                // A11 RTFListParagraph: spot circle #e5ddca r=2.5dp at (13.14dp, baseline-3.9dp)
-                tv.bulletDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0xe5, 0xdd, 0xca) }
-                tv.bulletX = dp(c, 13.14f).toFloat()
-                tv.bulletOffsetY = dp(c, 3.9f).toFloat()
-                tv.bulletR = dp(c, 2.5f).toFloat()
+            // bold ranges within this line, relative to paragraph text offsets
+            val lineEnd = lineStartInPara + line.text.length
+            val justify = !pp.centered && line.width / avail > 0.9f && line.text.length > 1 &&
+                !containsOtherLanguage(line.text)
+            if (justify) {
+                val step = (avail - line.width) / (line.text.length - 1)
+                var cx = x
+                for (ci in line.text.indices) {
+                    val ch = line.text[ci].toString()
+                    val absPos = lineStartInPara + ci
+                    val paint = if (inBold(para, absPos)) pp.boldPaint.p else pp.paint.p
+                    canvas.drawText(ch, cx, baseline, paint)
+                    cx += paint.measureText(ch) + step
+                }
+                return
             }
-            RtfStyle.TYPE_TODO -> {
-                // A11 RTFTodoParagraph: checkbox bitmap at (x=-1dp, baseline-18.72dp), intrinsic
-                // size; checked paragraphs render the light icon with the text dimmed to alpha 76
-                val key = if (p.checked) "app.notes.longimage.ic_gtasks_light" else "app.notes.longimage.ic_gtasks"
-                tv.checkbox = Theme.drawable(c, key)
-                tv.checkboxX = dp(c, -1f)
-                tv.checkboxOffsetY = dp(c, 18.72f)
-                if (p.checked) tv.setTextColor(Color.argb(76, 0x66, 0x52, 0x3d))
-            }
-            RtfStyle.TYPE_QUOTE -> {
-                // A11 RTFQuoteParagraph: note_quote_preview_sign ninepatch bar at x=7dp
-                tv.quoteBar = Theme.drawable(c, "app.notes.longimage.quote_sign")
-                tv.quoteX = dp(c, 7f)
+            // segmented bold drawing like A11 drawTextForSimple
+            var cx = x
+            var segPos = 0
+            val ranges = para.bold.sortedBy { it.start }
+            while (segPos < line.text.length) {
+                val absPos = lineStartInPara + segPos
+                val boldHere = inBold(para, absPos)
+                val paint = if (boldHere) pp.boldPaint.p else pp.paint.p
+                // find end of this style run within the line
+                var runEnd = line.text.length
+                for (r in ranges) {
+                    val rs = r.start - lineStartInPara
+                    val re = r.start + r.length - lineStartInPara
+                    if (boldHere) {
+                        if (re in (segPos + 1) until runEnd) runEnd = re
+                        if (rs in (segPos + 1) until runEnd) runEnd = rs
+                    } else {
+                        if (rs in (segPos + 1) until runEnd) runEnd = rs
+                    }
+                }
+                val seg = line.text.substring(segPos, runEnd)
+                canvas.drawText(seg, cx, baseline, paint)
+                cx += paint.measureText(seg)
+                segPos = runEnd
             }
         }
-        return tv
+
+        private fun inBold(para: NoteParagraph, absPos: Int): Boolean {
+            for (r in para.bold) if (absPos >= r.start && absPos < r.start + r.length) return true
+            return false
+        }
+
+        private var bulletPaint: Paint? = null
+        private var todoNormal: android.graphics.drawable.Drawable? = null
+        private var todoLight: android.graphics.drawable.Drawable? = null
+        private var quoteSign: android.graphics.drawable.Drawable? = null
+
+        companion object {
+            private fun isLatin(ch: Char) = ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9'
+            private fun isNotLineStart(ch: Char) = ch in "，。、；：？！…）】》」』”’‰％"
+            // A11 NStringUtils.isContainsOtherLanguage: true only when a letter is
+            // neither an english letter nor a chinese char — english/chinese DO justify
+            private fun isEnglishLetter(ch: Char) = ch in 'A'..'Z' || ch in 'a'..'z'
+            private fun isChinese(ch: Char): Boolean {
+                val b = Character.UnicodeBlock.of(ch)
+                return b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS ||
+                    b == Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS ||
+                    b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A ||
+                    b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_B ||
+                    b == Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION ||
+                    b == Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS ||
+                    b == Character.UnicodeBlock.GENERAL_PUNCTUATION
+            }
+            private fun containsOtherLanguage(s: String): Boolean {
+                for (ch in s) {
+                    if (ch.isLetter() && !isEnglishLetter(ch) && !isChinese(ch)) return true
+                }
+                return false
+            }
+        }
     }
 
     private fun buildImageRow(c: Context, tag: ImageTag.Parsed): View? {
@@ -289,14 +450,12 @@ object LongImageRenderer {
                 gravity = Gravity.CENTER
                 setTextColor(Color.rgb(0xcf, 0xc7, 0xbd)) // image_des_preview_color
                 maxEms = 15
-                val m = dp(c, 5f)
+                val m = dp(c, 5f).toInt()
                 setPadding(m, 0, m, 0)
-                // A11 ImageGenerator: single-line centered, multi-line left-aligned — the
-                // render tree never attaches, so post{} would never fire; adjusted after layout
                 gravity = Gravity.CENTER
             }
             row.addView(des, RelativeLayout.LayoutParams(
-                RelativeLayout.LayoutParams.MATCH_PARENT, dp(c, 38f)
+                RelativeLayout.LayoutParams.MATCH_PARENT, dp(c, 38f).toInt()
             ).apply { addRule(RelativeLayout.BELOW, iv.id) })
         }
         return row
