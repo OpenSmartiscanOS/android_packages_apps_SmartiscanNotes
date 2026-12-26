@@ -91,6 +91,7 @@ class NotesActivity : Activity() {
         listPanel = ListPanel(this)
         contentHost.addView(listPanel)
         setContentView(root)
+        org.smartiscan.notes.ui.StatusBarStrip.install(this)
 
         wireActionBar()
         wireListPanel()

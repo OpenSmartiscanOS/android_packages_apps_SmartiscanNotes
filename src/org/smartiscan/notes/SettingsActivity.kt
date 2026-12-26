@@ -84,6 +84,7 @@ class SettingsActivity : Activity() {
         root.addView(titleBar)
         setContentView(root)
 
+        org.smartiscan.notes.ui.StatusBarStrip.install(this)
         // restore current selection; tapping one unchecks the others
         val current = NotesPrefs.defaultTextFormat(this)
         applySelection(current)

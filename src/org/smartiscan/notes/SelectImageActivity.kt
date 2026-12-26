@@ -104,6 +104,7 @@ class SelectImageActivity : Activity() {
         ).apply { addRule(RelativeLayout.BELOW, topBar.id) })
         setContentView(root)
 
+        org.smartiscan.notes.ui.StatusBarStrip.install(this)
         if (checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) !=
             PackageManager.PERMISSION_GRANTED
         ) {

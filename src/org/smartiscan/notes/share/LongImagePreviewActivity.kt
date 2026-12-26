@@ -76,6 +76,7 @@ class LongImagePreviewActivity : Activity() {
         root.addView(bar)
         setContentView(root)
 
+        org.smartiscan.notes.ui.StatusBarStrip.install(this)
         val noteId = intent.getLongExtra(EXTRA_NOTES_ID, -1L)
         worker.execute {
             val entry = org.smartiscan.notes.data.NotesRepository.queryNoteById(this, noteId)
