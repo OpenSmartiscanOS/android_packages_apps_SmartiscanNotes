@@ -24,4 +24,10 @@
     <string name="user_agreement">便签用户协议</string>
     <string name="privacy_policy">便签隐私政策</string>
     <string name="dialog_ok">确定</string>
+    <string name="rtf_button_title">标题</string>
+    <string name="rtf_button_center">居中</string>
+    <string name="rtf_button_list">列表</string>
+    <string name="rtf_button_bold">粗体</string>
+    <string name="rtf_button_quite">引用</string>
+    <string name="rtf_button_todo_list">待办事项</string>
 </resources>

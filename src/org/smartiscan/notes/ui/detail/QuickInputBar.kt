@@ -36,37 +36,52 @@ class QuickInputBar(context: Context) : LinearLayout(context) {
         const val ACTION_TODO = 6
     }
 
-    private data class Btn(val action: Int, val glyph: String, val bgKey: String, val iconKey: String, val view: TextView)
+    private data class Btn(val action: Int, val glyph: String, val rtfLabel: Int, val bgKey: String, val iconKey: String, val view: TextView)
 
     private val buttons = ArrayList<Btn>()
+
+    private val rtfColors =
+        colorList(0xb3cc8739.toInt(), 0xffcc8739.toInt(), 0x33cc8739.toInt())
+    private val mdColors =
+        colorList(0xff95ac3e.toInt(), 0xff7d9812.toInt(), 0xffd1dca7.toInt())
 
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         visibility = GONE
-        addButton(ACTION_TITLE, "# 标题", "app.notes.quickbar.md_left", "app.notes.quickbar.header")
-        addButton(ACTION_CENTER, "[ 居中 ]", "app.notes.quickbar.md_center", "app.notes.quickbar.center")
-        addButton(ACTION_LIST, "- 列表", "app.notes.quickbar.md_center", "app.notes.quickbar.list")
-        addButton(ACTION_BOLD, "**粗体**", "app.notes.quickbar.md_center", "app.notes.quickbar.bold")
-        addButton(ACTION_QUOTE, "> 引用", "app.notes.quickbar.md_right", "app.notes.quickbar.quote")
-        addButton(ACTION_TODO, "", "app.notes.quickbar.md_right", "app.notes.quickbar.gtasks")
+        addButton(ACTION_TITLE, "# 标题", org.smartiscan.notes.R.string.rtf_button_title, "app.notes.quickbar.md_left", "app.notes.quickbar.header")
+        addButton(ACTION_CENTER, "[ 居中 ]", org.smartiscan.notes.R.string.rtf_button_center, "app.notes.quickbar.md_center", "app.notes.quickbar.center")
+        addButton(ACTION_LIST, "- 列表", org.smartiscan.notes.R.string.rtf_button_list, "app.notes.quickbar.md_center", "app.notes.quickbar.list")
+        addButton(ACTION_BOLD, "**粗体**", org.smartiscan.notes.R.string.rtf_button_bold, "app.notes.quickbar.md_center", "app.notes.quickbar.bold")
+        addButton(ACTION_QUOTE, "> 引用", org.smartiscan.notes.R.string.rtf_button_quite, "app.notes.quickbar.md_right", "app.notes.quickbar.quote")
+        addButton(ACTION_TODO, "", org.smartiscan.notes.R.string.rtf_button_todo_list, "app.notes.quickbar.md_right", "app.notes.quickbar.gtasks")
         applyTheme()
     }
 
     private var consumedByPress = false
 
-    private fun addButton(action: Int, glyph: String, bgKey: String, iconKey: String) {
+    private fun addButton(action: Int, glyph: String, rtfLabel: Int, bgKey: String, iconKey: String) {
         val tv = TextView(context).apply {
             isClickable = true
             text = glyph
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(0x6e, 0x48, 0x2f))
-            gravity = Gravity.CENTER
+            textSize = 13.5f
             setOnClickListener { if (!consumedByPress) listener?.onAction(action) }
         }
-        buttons.add(Btn(action, glyph, bgKey, iconKey, tv))
+        buttons.add(Btn(action, glyph, rtfLabel, bgKey, iconKey, tv))
         addView(tv, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+    }
+
+    // A11 color selectors: rtf #b3cc8739/#cc8739/#33cc8739, markdown #95ac3e/#7d9812/#d1dca7
+    private fun colorList(normal: Int, pressed: Int, disabled: Int): android.content.res.ColorStateList {
+        return android.content.res.ColorStateList(
+            arrayOf(
+                intArrayOf(android.R.attr.state_pressed),
+                intArrayOf(android.R.attr.state_selected),
+                intArrayOf(-android.R.attr.state_enabled),
+                intArrayOf()
+            ),
+            intArrayOf(pressed, pressed, disabled, normal)
+        )
     }
 
     private var markdownSkin = false
@@ -97,13 +112,11 @@ class QuickInputBar(context: Context) : LinearLayout(context) {
                 ACTION_TITLE -> setCheckedVisual(b.view, title)
                 ACTION_CENTER -> {
                     b.view.isEnabled = normal || title
-                    b.view.alpha = if (b.view.isEnabled) 1f else 0.35f
                     setCheckedVisual(b.view, centered && (normal || title))
                 }
                 ACTION_LIST -> setCheckedVisual(b.view, list)
                 ACTION_BOLD -> {
                     b.view.isEnabled = !title
-                    b.view.alpha = if (b.view.isEnabled) 1f else 0.35f
                     setCheckedVisual(b.view, if (title) false else selectionBold)
                 }
                 ACTION_QUOTE -> setCheckedVisual(b.view, quote)
@@ -117,23 +130,31 @@ class QuickInputBar(context: Context) : LinearLayout(context) {
     }
 
     fun applyTheme() {
-        // A11: the bar itself has no heavy background — buttons sit on the stationery
-        background = android.graphics.drawable.ColorDrawable(Color.rgb(0xf5, 0xef, 0xe6))
+        // A11 setRichTextBackground: the bar itself is transparent — the continuous
+        // amber/green strip comes from the per-button ninepatch selectors.
+        background = null
         for (b in buttons) {
             if (markdownSkin) {
+                // MD: gravity 17 (CENTER), no extra bottom padding (setMarkDownBackground)
                 b.view.text = b.glyph
-                b.view.background = Theme.drawable(context, b.bgKey)
-                b.view.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null)
+                b.view.textSize = 13.5f  // button_text_size
+                b.view.setTextColor(mdColors)
+                b.view.gravity = Gravity.CENTER
+                b.view.setPadding(0, 0, 0, 0)
             } else {
-                b.view.text = ""
-                b.view.background = Theme.drawable(context, b.bgKey)
-                val icon = Theme.drawable(context, b.iconKey)
-                if (icon != null) {
-                    val sz = Design.px(context, 60f)
-                    icon.setBounds(0, 0, sz, sz)
-                    b.view.setCompoundDrawables(null, null, null, icon)
-                }
+                // RTF: label at the bottom (gravity 81), 9sp, 4dp bottom padding;
+                // the icon lives inside the background selector, NOT a compound drawable
+                b.view.text = context.getString(b.rtfLabel)
+                b.view.textSize = 9f  // rtf_button_text_size
+                b.view.setTextColor(rtfColors)
+                b.view.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                b.view.setPadding(0, 0, 0, Design.px(context, 10f))
             }
+            b.view.typeface = Typeface.DEFAULT
+            b.view.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null)
+            // RTF buttons take the richtext_btn_selector_* equivalents (icon inside
+            // the stateful ninepatch); markdown buttons take the markdown_btn_selector_* strip.
+            b.view.background = Theme.drawable(context, if (markdownSkin) b.bgKey else b.iconKey)
         }
     }
 }

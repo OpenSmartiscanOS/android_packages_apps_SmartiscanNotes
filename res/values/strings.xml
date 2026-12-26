@@ -24,4 +24,10 @@
     <string name="user_agreement">Notes User Agreement</string>
     <string name="privacy_policy">Notes Privacy Policies</string>
     <string name="dialog_ok">OK</string>
+    <string name="rtf_button_title">Title</string>
+    <string name="rtf_button_center">Center</string>
+    <string name="rtf_button_list">List</string>
+    <string name="rtf_button_bold">Bold</string>
+    <string name="rtf_button_quite">Quote</string>
+    <string name="rtf_button_todo_list">To-do List</string>
 </resources>
