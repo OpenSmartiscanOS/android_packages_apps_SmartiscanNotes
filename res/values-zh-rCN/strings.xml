@@ -13,4 +13,6 @@
     <string name="days">天</string>
     <string name="future">未来</string>
     <string name="delete">删除</string>
+    <string name="search">快速搜索关键字</string>
+    <string name="phone_detail_text_count">%1$d 字</string>
 </resources>

@@ -45,7 +45,7 @@ class SearchBar(context: Context) : LinearLayout(context) {
             textSize = 14f
             setTextColor(Color.rgb(0x6e, 0x48, 0x2f))
             setHintTextColor(Color.rgb(0xb9, 0xa6, 0x91))
-            hint = "搜索"
+            hint = context.getString(org.smartiscan.notes.R.string.search)
             background = null
             setSingleLine()
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE

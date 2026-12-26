@@ -68,7 +68,7 @@ class ListPanel(context: Context) : FrameLayout(context) {
         header.setPadding(Design.px(context, Dimen.SEARCH_PADDING_LEFT), hp,
             Design.px(context, Dimen.SEARCH_PADDING_RIGHT), 0)
         val fake = TextView(context).apply {
-            text = "搜索"
+            text = context.getString(org.smartiscan.notes.R.string.search)
             textSize = 14f
             setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
             gravity = Gravity.CENTER_VERTICAL

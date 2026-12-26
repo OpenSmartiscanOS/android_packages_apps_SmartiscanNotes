@@ -238,7 +238,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
             paragraphs.addAll(NoteParagraph.parse(entry.detail, entry.rtfStyle))
         }
         folderMove.text = folderName
-        timeView.text = NoteTime.buildListTime(context, entry.modifyTime)
+        timeView.text = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ENGLISH).format(java.util.Date(entry.modifyTime))
         starBox.setOnCheckedChangeListener(null)
         starBox.isChecked = entry.favorite
         updateStarIcon()
@@ -341,7 +341,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     private fun updateCount() {
         var count = 0
         for (p in paragraphs) if (!p.isImage) count += p.text.length
-        countView.text = "$count 字"
+        countView.text = context.getString(org.smartiscan.notes.R.string.phone_detail_text_count, count)
     }
 
     fun applyTheme() {

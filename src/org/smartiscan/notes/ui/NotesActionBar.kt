@@ -62,8 +62,9 @@ class NotesActionBar(context: Context) : RelativeLayout(context) {
     }
 
     val titleView = TextView(context).apply {
-        textSize = 17f
-        setTextColor(Color.rgb(0x6e, 0x48, 0x2f))
+        textSize = 20f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.WHITE)
         ellipsize = TextUtils.TruncateAt.END
         setSingleLine()
         gravity = Gravity.CENTER
@@ -179,5 +180,6 @@ class NotesActionBar(context: Context) : RelativeLayout(context) {
         btnInsertImage.visibility = if (edit && !isRecycleBin) VISIBLE else GONE
         btnDelete.visibility = if (browse && !isRecycleBin) VISIBLE else GONE
         btnRestore.visibility = if (browse && isRecycleBin) VISIBLE else GONE
+        titleView.visibility = if (list) VISIBLE else GONE
     }
 }

@@ -13,4 +13,6 @@
     <string name="days">days</string>
     <string name="future">Future</string>
     <string name="delete">Delete</string>
+    <string name="search">Search</string>
+    <string name="phone_detail_text_count">%1$d Words</string>
 </resources>
