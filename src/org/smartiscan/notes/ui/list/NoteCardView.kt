@@ -57,7 +57,8 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
             visibility = GONE
         }
         deleteButton = TextView(context).apply {
-            textSize = 14f
+            // A11 button_text_size 13.5sp
+            textSize = 13.5f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER_VERTICAL
             text = "删除"
@@ -163,7 +164,10 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
         deleteButton.background = Theme.drawable(context, "app.notes.list.slider_delete")
     }
 
+    private var inBin = false
+
     fun bind(note: NotesRepository.NoteEntry, inRecycleBin: Boolean) {
+        inBin = inRecycleBin
         noteId = note.id
         starred = note.favorite
         // time row: "ago " + time (A11: two adjacent TextViews)
@@ -239,6 +243,27 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
         companion object {
             private val CHECKED = intArrayOf(android.R.attr.state_checked)
         }
+    }
+
+    /**
+     * A11 AbsListFragment reveal width:
+     *  - normal folder: density*68f + Layout.getDesiredWidth("删除") at button_text_size 13.5sp
+     *    (the XML width 158dp is NOT the reveal width — the resting slide exposes only
+     *    density*68+textWidth px of the strip; verified on emulator-5582: ~235px at 400dpi)
+     *  - recycle bin: intrinsicWidth(note_item_delete_restore_slider) * 0.7
+     */
+    fun revealWidth(): Int {
+        if (inBin) {
+            val d = Theme.drawable(context, "app.notes.list.slider_restore")
+            return if (d != null && d.intrinsicWidth > 0) (d.intrinsicWidth * 0.7f).toInt() else Design.px(context, 200f)
+        }
+        val density = context.resources.displayMetrics.density
+        val paint = android.text.TextPaint().apply {
+            textSize = android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f, context.resources.displayMetrics)
+        }
+        val tw = android.text.Layout.getDesiredWidth("删除", 0, 2, paint)
+        return (density * 68.0f + tw.toInt()).toInt()
     }
 
     /** A11 changePaperclipState: clip_up while the underlay is open. */

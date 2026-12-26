@@ -51,16 +51,21 @@ class NotesListView @JvmOverloads constructor(
     private var openView: NoteCardView? = null
     private var downX = 0f
     private var downY = 0f
+    private var lastX = 0f
     private var swiping = false
     private var horizontal = false
 
-    private fun openWidth(): Int = Design.px(context, Dimen.SLIDER_DELETE_WIDTH + Dimen.SLIDER_EDGE_EXTRA)
+    private fun snapWidth(v: NoteCardView?): Int = v?.revealWidth() ?: Design.px(context, 235f)
+
+    // A11 list_item_delete_edge_extra=30 is a raw-px integer (not dp)
+    private fun maxWidth(v: NoteCardView?): Int = snapWidth(v) + 30
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = ev.x
                 downY = ev.y
+                lastX = ev.x
                 lastRawX = ev.rawX
                 lastRawY = ev.rawY
                 swiping = false
@@ -76,6 +81,7 @@ class NotesListView @JvmOverloads constructor(
                 lastRawX = ev.rawX
                 lastRawY = ev.rawY
                                 if (dragMode) return true // redirect the stream into onTouchEvent's drag branch
+                lastX = ev.x
                 val dx = ev.x - downX
                 val dy = ev.y - downY
                 if (!dragMode && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
@@ -131,15 +137,26 @@ class NotesListView @JvmOverloads constructor(
                 MotionEvent.ACTION_MOVE -> {
                     // A11: card slides RIGHT to reveal the left-side operations
                     // (left_btns_id). scrollX goes negative as the card shifts right.
-                    val dx = (ev.x - downX).coerceIn(0f, openWidth().toFloat())
-                    applyShift(swipeView!!, dx)
+                    // movement is incremental: full speed below the snap threshold,
+                    // overflow velocity factor 0.2 beyond it; drag clamped at
+                    // snapWidth + list_item_delete_edge_extra(30px raw).
+                    val v = swipeView!!
+                    val step = ev.x - lastX
+                    lastX = ev.x
+                    val cur = -v.scrollHandle.scrollX
+                    val snap = snapWidth(v)
+                    val factor = if (cur < snap) 1.0f else 0.2f
+                    val next = (cur + step * factor).coerceIn(0f, maxWidth(v).toFloat())
+                    applyShift(v, next)
                     return true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val v = swipeView!!
                     val shift = v.scrollHandle.scrollX
-                    // A11 mScrollFactor 0.5: past half the trigger width snaps open
-                    val target = if (-shift > openWidth() * 0.5f) -openWidth() else 0
+                    // A11 ensureScrollState: below threshold*scrollFactor(0.5) restore to 0,
+                    // otherwise complete to the threshold itself (never the max value)
+                    val snap = snapWidth(v)
+                    val target = if (-shift > snap * 0.5f) -snap else 0
                     animateScrollX(v, target) {
                         v.setUnderlayVisible(target != 0)
                         if (target != 0) {
@@ -173,7 +190,8 @@ class NotesListView @JvmOverloads constructor(
         val start = v.scrollHandle.scrollX
         if (start == target) { end(); return }
         val anim = android.animation.ValueAnimator.ofInt(start, target).apply {
-            duration = 200
+            // A11 COMPLETE_SCROLL_DURATION 200 / RESTORE_SCROLL_DURATION 150
+            duration = if (target != 0) 200 else 150
             interpolator = android.view.animation.DecelerateInterpolator()
             addUpdateListener { v.scrollHandle.scrollX = it.animatedValue as Int }
             addListener(object : android.animation.AnimatorListenerAdapter() {
