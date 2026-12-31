@@ -15,8 +15,11 @@ object Dimen {
     const val ACTIONBAR_SHADOW_HEIGHT = 5f
     const val ACTIONBAR_SIDE_PADDING = 15f
     const val ACTIONBAR_BTN_SIZE = 90f
-    const val ACTIONBAR_TITLE_SIZE = 42.5f // TitleBarTitle 17sp
+    const val ACTIONBAR_TITLE_SIZE = 50f // TitleBarTitle 20sp
     const val TITLE_MAX_WIDTH_LIST = 545f
+    const val TITLE_HEIGHT = 120f
+    const val TITLE_PADDING_LEFT = 45f
+    const val TITLE_PADDING_RIGHT = 32.5f
 
     // list card (list_notes_item.xml)
     const val ITEM_CONTENT_PADDING_LEFT = 130f
@@ -45,6 +48,7 @@ object Dimen {
     const val FOLDER_ICON_PADDING_LEFT = 27.5f
     const val FOLDER_ICON_MARGIN_LEFT = 2.5f
     const val FOLDER_NAME_MARGIN_LEFT = 25f
+    const val FOLDER_NAME_TEXT_SIZE = 37.5f
     const val FOLDER_NAME_MARGIN_RIGHT = 15f
     const val FOLDER_COUNT_TEXT_SIZE = 30f
     const val FOLDER_BOTTOM_MIN_HEIGHT = 115f // 46dp

@@ -2,9 +2,9 @@
  * Copyright (C) 2026 The Smartiscan Project
  * SPDX-License-Identifier: Apache-2.0
  *
- * Folder dropdown popup (A11 layout_notes_popup.xml + folder_list_item.xml +
- * FolderPopupWindow.java): drops from the title bar with an arrow pointing at
- * the title — NOT a side drawer. Rows are filtered exactly as A11:
+ * Folder dropdown popup (A11 NotesPopupWindow and folder_list_item.xml).
+ * The title anchors the popup. The current A11 popup hides the arrow.
+ * Rows are filtered by folder type and count:
  * a preset folder (2 starred / 3 bin / 4 in-call) only appears when its count
  * is non-zero; all-notes and user folders always appear.
  * Bottom bar is two ImageViews, not text: normal mode edit|add, edit mode
@@ -82,19 +82,14 @@ class FolderPopup(
         // density-specific padding. The shared drawing surface has its own shadow.
         val root = FrameLayout(context)
         val yInset = Design.px(context, if (moveMode) 114f else 95f)
-        val arrow = ImageView(context).apply {
-            setImageDrawable(Theme.drawable(context, "app.notes.folder.arrow"))
-        }
-        root.addView(arrow, FrameLayout.LayoutParams(-2, -2,
-            if (moveMode) Gravity.START else Gravity.CENTER_HORIZONTAL).apply {
-            if (moveMode) marginStart = Design.px(context, 126f)
-            topMargin = yInset - Design.px(context, 32f)
-        })
+        val rowGap = Design.px(context, 2f)
+        val lineColor = 0xffebebeb.toInt()
+        fun dividerView() = View(context).apply { setBackgroundColor(lineColor) }
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(Color.WHITE)
-                cornerRadius = Design.pxF(context, 15f)
+                cornerRadius = Design.pxF(context, 25f)
             }
             clipToOutline = true
         }
@@ -107,33 +102,34 @@ class FolderPopup(
                 text = "转移至其他文件夹"
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 30f))
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
+                setTextColor(0x4c000000)
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, 0, 0, 0)
             }
             body.addView(caption, LinearLayout.LayoutParams(-1, Design.px(context, 75f)).apply { marginStart = Design.px(context, 30f) })
+            body.addView(dividerView(), LinearLayout.LayoutParams(-1, rowGap))
         }
         adapter = FolderAdapter()
         listView = ListView(context).apply {
             this.adapter = this@FolderPopup.adapter
-            divider = null
+            divider = ColorDrawable(lineColor)
+            dividerHeight = rowGap
             selector = ColorDrawable(Color.TRANSPARENT)
             isVerticalScrollBarEnabled = false
         }
+        // The A11 viewport is capped at seven row heights. Dividers are inside it.
+        val visibleRows = minOf(7, this.folders.size)
         body.addView(listView, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
-            Design.px(context, Dimen.FOLDER_ITEM_MINI_HEIGHT * minOf(8, this.folders.size))
+            visibleRows * Design.px(context, Dimen.FOLDER_ITEM_MINI_HEIGHT)
         ))
-        // divider above the bottom bar (A11: #e9e9e9 0.7dp)
-        val div = View(context).apply { setBackgroundColor(Color.parseColor("#e9e9e9")) }
-        body.addView(div, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, Design.px(context, 1.75f)))
+        body.addView(dividerView(), LinearLayout.LayoutParams(-1, rowGap))
 
         // bottom action bar: two ImageViews (A11 menu_button_*), minHeight 46dp
         val bottom = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            minimumHeight = Design.px(context, if (moveMode) 112f else 110f)
-            setBackgroundColor(0xfff9f9f9.toInt())
+            minimumHeight = Design.px(context, Dimen.FOLDER_ITEM_MINI_HEIGHT)
+            setBackgroundColor(0xfffafafa.toInt())
             gravity = Gravity.CENTER_VERTICAL
         }
         leftAction = ImageView(context).apply {
@@ -157,7 +153,6 @@ class FolderPopup(
             marginEnd = marginStart
             topMargin = yInset - Design.px(context, 34f)
         })
-        arrow.bringToFront()
         val width = Design.px(context, 936f)
         popup = PopupWindow(root, width, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
             isOutsideTouchable = true
@@ -274,33 +269,38 @@ class FolderRowView(context: Context) : RelativeLayout(context) {
 
     init {
         minimumHeight = Design.px(context, Dimen.FOLDER_ITEM_MINI_HEIGHT)
-        val padL = Design.px(context, Dimen.FOLDER_ICON_PADDING_LEFT)
-        setPadding(padL, 0, Design.px(context, 40f), 0)
+        val iconInset = Design.px(context, Dimen.FOLDER_ICON_MARGIN_LEFT)
+        icon.setPadding(Design.px(context, Dimen.FOLDER_ICON_PADDING_LEFT), 0, 0, 0)
 
         checkbox.id = generateViewId()
         icon.id = generateViewId()
         nameView.apply {
             id = generateViewId()
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 40f))
-            setTextColor(Color.rgb(0x6e, 0x48, 0x2f))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, Dimen.FOLDER_NAME_TEXT_SIZE))
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.END
             maxWidth = Design.px(context, Dimen.FOLDER_NAME_MAX_WIDTH)
         }
         countView.apply {
             id = generateViewId()
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 30f))
-            setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, Dimen.FOLDER_COUNT_TEXT_SIZE))
+            setSingleLine()
         }
         tick.id = generateViewId()
         pencil.id = generateViewId()
 
-        addView(checkbox, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            addRule(ALIGN_PARENT_LEFT); addRule(CENTER_VERTICAL)
+        val trailing = FrameLayout(context).apply { id = generateViewId() }
+        val slotSize = Design.px(context, Dimen.FOLDER_ITEM_MINI_HEIGHT)
+        addView(trailing, LayoutParams(slotSize, slotSize).apply {
+            addRule(ALIGN_PARENT_RIGHT); addRule(CENTER_VERTICAL)
         })
         addView(icon, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            addRule(RIGHT_OF, checkbox.id); addRule(CENTER_VERTICAL)
-            marginStart = Design.px(context, Dimen.FOLDER_ICON_MARGIN_LEFT)
+            addRule(ALIGN_PARENT_LEFT); addRule(CENTER_VERTICAL)
+            leftMargin = iconInset
+        })
+        checkbox.scaleType = ImageView.ScaleType.CENTER
+        addView(checkbox, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            addRule(ALIGN_LEFT, icon.id); addRule(ALIGN_RIGHT, icon.id); addRule(CENTER_VERTICAL)
         })
         addView(nameView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             addRule(RIGHT_OF, icon.id); addRule(CENTER_VERTICAL)
@@ -308,14 +308,12 @@ class FolderRowView(context: Context) : RelativeLayout(context) {
         })
         addView(countView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             addRule(RIGHT_OF, nameView.id); addRule(CENTER_VERTICAL)
-            marginStart = Design.px(context, Dimen.FOLDER_COUNT_MARGIN_LEFT)
+            addRule(LEFT_OF, trailing.id)
+            leftMargin = Design.px(context, Dimen.FOLDER_COUNT_MARGIN_LEFT)
         })
-        addView(tick, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            addRule(ALIGN_PARENT_RIGHT); addRule(CENTER_VERTICAL)
-        })
-        addView(pencil, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            addRule(ALIGN_PARENT_RIGHT); addRule(CENTER_VERTICAL)
-        })
+        trailing.addView(tick, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        pencil.scaleType = ImageView.ScaleType.CENTER
+        trailing.addView(pencil, FrameLayout.LayoutParams(-1, -1))
     }
 
     private fun iconKeyFor(id: Int): String = when (id) {
@@ -338,6 +336,10 @@ class FolderRowView(context: Context) : RelativeLayout(context) {
         onRename: () -> Unit
     ) {
         icon.setImageDrawable(Theme.drawable(context, iconKeyFor(folder.id)))
+        val disabledPreset = editMode && !editable
+        val disabledColor = 0xffd4d4d5.toInt()
+        nameView.setTextColor(if (disabledPreset) disabledColor else 0x9a000000.toInt())
+        countView.setTextColor(if (disabledPreset) disabledColor else 0x66000000)
         nameView.text = folder.title ?: ""
         countView.text = count.toString()
         countView.visibility = if (folder.id == NotesContract.FOLDER_STARRED ||
@@ -382,7 +384,11 @@ class FolderRowView(context: Context) : RelativeLayout(context) {
             setOnClickListener { onPick() }
         }
         background = android.graphics.drawable.StateListDrawable().apply {
-            Theme.drawable(context, "app.notes.folder.item_bg_pressed")?.let { addState(intArrayOf(android.R.attr.state_pressed), it) }
+            if (!disabledPreset) {
+                Theme.drawable(context, "app.notes.folder.item_bg_pressed")?.let {
+                    addState(intArrayOf(android.R.attr.state_pressed), it)
+                }
+            }
             addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
         }
     }

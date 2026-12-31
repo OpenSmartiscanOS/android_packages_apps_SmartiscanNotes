@@ -71,9 +71,12 @@ class NotesActionBar(context: Context) : RelativeLayout(context) {
     }
 
     val titleView = TextView(context).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 50f))
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, Dimen.ACTIONBAR_TITLE_SIZE))
         typeface = Typeface.DEFAULT_BOLD
         setTextColor(Color.WHITE)
+        setShadowLayer(Design.pxF(context, 0.1f), 0f, Design.pxF(context, 2f), 0xff453d3b.toInt())
+        setPadding(Design.px(context, Dimen.TITLE_PADDING_LEFT), 0, Design.px(context, Dimen.TITLE_PADDING_RIGHT), 0)
+        maxWidth = Design.px(context, Dimen.TITLE_MAX_WIDTH_LIST)
         ellipsize = TextUtils.TruncateAt.END
         setSingleLine()
         gravity = Gravity.CENTER
@@ -84,7 +87,8 @@ class NotesActionBar(context: Context) : RelativeLayout(context) {
     private var recycleBin = false
 
     init {
-        val side = Design.px(context, 15f)
+        val side = Design.px(context, Dimen.ACTIONBAR_SIDE_PADDING)
+        btnNew.setPadding(0, 0, side, 0)
         addView(btnSettings, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             addRule(ALIGN_PARENT_LEFT); addRule(CENTER_VERTICAL); marginStart = side
         })
@@ -92,7 +96,7 @@ class NotesActionBar(context: Context) : RelativeLayout(context) {
             addRule(ALIGN_PARENT_LEFT); addRule(CENTER_VERTICAL); marginStart = side
         })
         addView(btnNew, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            addRule(ALIGN_PARENT_RIGHT); addRule(CENTER_VERTICAL); marginEnd = side
+            addRule(ALIGN_PARENT_RIGHT); addRule(CENTER_VERTICAL)
         })
         addView(btnClearBin, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             addRule(ALIGN_PARENT_RIGHT); addRule(CENTER_VERTICAL); marginEnd = side
@@ -109,15 +113,15 @@ class NotesActionBar(context: Context) : RelativeLayout(context) {
             addRule(LEFT_OF, rightFrame.id); addRule(CENTER_VERTICAL); marginEnd = Design.px(context, 30f)
         })
         addView(btnInsertImage, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            addRule(LEFT_OF, btnBoom.id); addRule(CENTER_VERTICAL)
+            addRule(LEFT_OF, btnBoom.id); addRule(CENTER_VERTICAL); marginEnd = side
         })
         addView(btnDelete, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            addRule(LEFT_OF, btnBoom.id); addRule(CENTER_VERTICAL)
+            addRule(LEFT_OF, btnBoom.id); addRule(CENTER_VERTICAL); marginEnd = side
         })
         addView(btnRestore, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            addRule(LEFT_OF, btnBoom.id); addRule(CENTER_VERTICAL)
+            addRule(LEFT_OF, btnBoom.id); addRule(CENTER_VERTICAL); marginEnd = side
         })
-        addView(titleView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+        addView(titleView, LayoutParams(LayoutParams.WRAP_CONTENT, Design.px(context, Dimen.TITLE_HEIGHT)).apply {
             addRule(CENTER_HORIZONTAL); addRule(CENTER_VERTICAL)
         })
         addView(shadow, LayoutParams(LayoutParams.MATCH_PARENT, Design.px(context, Dimen.ACTIONBAR_SHADOW_HEIGHT)).apply {
@@ -169,7 +173,6 @@ class NotesActionBar(context: Context) : RelativeLayout(context) {
         val arrow = Theme.drawable(context, "app.notes.titlebar.folder_arrow") ?: fallbackArrow(context)
         arrow.setBounds(0, 0, arrow.intrinsicWidth, arrow.intrinsicHeight)
         titleView.setCompoundDrawables(null, null, arrow, null)
-        titleView.compoundDrawablePadding = Design.px(context, 10f)
     }
 
     fun setTitle(title: String) {
