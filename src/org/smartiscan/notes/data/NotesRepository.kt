@@ -30,6 +30,9 @@ import org.smartiscan.notes.NotesPosColumns as NP
 import org.smartiscan.notes.model.DetailText
 
 object NotesRepository {
+    // UI snapshots, changes of folder and subsequent list reads must keep submission order.
+    internal val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+
 
     // ------------------------------------------------------------------ row model
 
@@ -128,9 +131,10 @@ object NotesRepository {
         if (!isOriginalPosFolder(folderId)) "position_in_folder DESC, modify_time DESC"
         else "pos DESC, modify_time DESC"
 
-    fun queryNotes(context: Context, folderId: Int, nonEmptyOnly: Boolean = false): Cursor? {
+    fun queryNotes(context: Context, folderId: Int, nonEmptyOnly: Boolean = false, excludeSecure: Boolean = false): Cursor? {
         val (sel, args) = folderSelection(folderId)
-        val s = if (nonEmptyOnly) "$sel AND detail != \"\"" else sel
+        val contents = if (nonEmptyOnly) "$sel AND detail != \"\"" else sel
+        val s = if (excludeSecure) "$contents AND secure = 0" else contents
         return context.contentResolver.query(
             Uri.parse(NotesContract.URI_NOTES), NF.FULL_PROJECTION, s, args, folderSortOrder(folderId)
         )
@@ -159,7 +163,7 @@ object NotesRepository {
     fun queryMostRecentNoteId(context: Context): Long {
         val c = context.contentResolver.query(
             Uri.parse(NotesContract.URI_NOTES), arrayOf(NF.ID),
-            "deleted != 1 AND folder_type != 3", null, "modify_time DESC"
+            "deleted != 1 AND folder_type != 3 AND secure = 0", null, "modify_time DESC"
         ) ?: return -1
         c.use { return if (it.moveToFirst()) it.getLong(0) else -1 }
     }

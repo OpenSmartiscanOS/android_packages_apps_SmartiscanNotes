@@ -39,6 +39,14 @@ object Theme {
         return bmp
     }
 
+    fun topShadow(context: Context): Drawable? {
+        val shadow = drawable(context, "app.notes.titlebar.shadow") ?: return null
+        return android.graphics.drawable.LayerDrawable(arrayOf(shadow)).apply {
+            setLayerHeight(0, Design.px(context, 100f))
+            setLayerGravity(0, android.view.Gravity.TOP or android.view.Gravity.FILL_HORIZONTAL)
+        }
+    }
+
     fun tiled(context: Context, key: String): Drawable? {
         val bmp = bitmap(context, key) ?: return null
         return BitmapDrawable(context.resources, bmp).apply {

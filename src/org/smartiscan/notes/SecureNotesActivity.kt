@@ -17,9 +17,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 
-class SecureNotesActivity : CreateNotesActivity() {
+class SecureNotesActivity : NotesActivity() {
+    override val secureEntry = true
 
     private var goingToSleepRegistered = false
 
@@ -39,18 +39,10 @@ class SecureNotesActivity : CreateNotesActivity() {
     }
 
     private fun applySecureFlags() {
-        val caller = intent?.getStringExtra(NotesContract.EXTRA_CALLER)
-        val fromLock = caller == NotesContract.CALLER_KEYGUARD || caller == NotesContract.CALLER_PANEL_LOCK
-        if (!fromLock) return
-        if (Build.VERSION.SDK_INT >= 27) {
+        val caller = intent.getStringExtra("CALLER") ?: intent.getStringExtra(NotesContract.EXTRA_CALLER)
+        if (caller.equals(NotesContract.CALLER_KEYGUARD, true) || caller.equals(NotesContract.CALLER_PANEL_LOCK, true)) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-            )
         }
         val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
         if (Build.VERSION.SDK_INT >= 33) {

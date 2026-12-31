@@ -1,4 +1,7 @@
 /*
+ * Copyright (C) 2026 The Smartiscan Project
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * A11 ActionBarBindStatusBar semantics (StatusBarActivity): the brown title
  * material visually continues through the status bar area. Windows already
  * lay out in screen on A16 edge-to-edge, so the only missing piece is a
@@ -10,6 +13,8 @@
 package org.smartiscan.notes.ui
 
 import android.app.Activity
+import android.graphics.drawable.ColorDrawable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -19,6 +24,7 @@ import android.widget.FrameLayout
 object StatusBarStrip {
 
     private const val TAG_STRIP = "smartiscan_status_bar_strip"
+    const val FALLBACK_BROWN = 0xFF796354.toInt()
 
     fun install(activity: Activity) {
         if (android.provider.Settings.Secure.getInt(
@@ -26,17 +32,14 @@ object StatusBarStrip {
         activity.window.insetsController?.setSystemBarsAppearance(
             0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)
         val decor = activity.window.decorView as? ViewGroup ?: return
-        if (decor.findViewWithTag<View>(TAG_STRIP) != null) return
-        val strip = View(activity).apply {
-            tag = TAG_STRIP
-            // the reference device shows one seamless brown from y0 through the
-            // action bar bottom — the strip must use the same titlebar material
-            // (the decompiled status_bar_bg bitmap is measurably darker and does
-            // not match what the A11 screen actually shows)
-            background = Theme.tiled(activity, "app.notes.titlebar.bg")
+        var strip = decor.findViewWithTag<View>(TAG_STRIP)
+        if (strip == null) {
+            strip = View(activity).apply { tag = TAG_STRIP }
+            decor.addView(strip, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, 0, Gravity.TOP))
         }
-        decor.addView(strip, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, 0, android.view.Gravity.TOP))
+        strip.background = Theme.tiled(activity, "app.notes.titlebar.bg")
+            ?: ColorDrawable(FALLBACK_BROWN)
         decor.post {
             val h = decor.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.top ?: run {
                 val id = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
@@ -44,9 +47,18 @@ object StatusBarStrip {
             }
             if (h > 0) {
                 val lp = strip.layoutParams as FrameLayout.LayoutParams
-                lp.height = h
-                strip.layoutParams = lp
+                if (lp.height != h) {
+                    lp.height = h
+                    strip.layoutParams = lp
+                }
             }
         }
+    }
+
+    fun refresh(activity: Activity) {
+        val decor = activity.window.decorView as? ViewGroup ?: return
+        val strip = decor.findViewWithTag<View>(TAG_STRIP) ?: return
+        strip.background = Theme.tiled(activity, "app.notes.titlebar.bg")
+            ?: ColorDrawable(FALLBACK_BROWN)
     }
 }

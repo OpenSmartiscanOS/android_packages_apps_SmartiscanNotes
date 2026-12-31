@@ -21,7 +21,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import java.util.concurrent.Executors
 import org.smartiscan.notes.NotesContract
 import org.smartiscan.notes.data.NotesRepository
 import org.smartiscan.notes.ui.Dimen
@@ -49,7 +48,7 @@ class ListPanel(context: Context) : FrameLayout(context) {
     var folderId = NotesContract.FOLDER_ALL
         private set
     private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = NotesRepository.worker
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     private var pullStartY = 0f
@@ -64,18 +63,18 @@ class ListPanel(context: Context) : FrameLayout(context) {
     init {
         // fake search bar as the list header (A11: always-on-top entry; tap activates)
         val header = FrameLayout(context)
-        val hp = Design.px(context, Dimen.SEARCH_PADDING_TOP)
+        val hp = Design.px(context, 18f)
         header.setPadding(Design.px(context, Dimen.SEARCH_PADDING_LEFT), hp,
             Design.px(context, Dimen.SEARCH_PADDING_RIGHT), 0)
         val fake = TextView(context).apply {
             text = context.getString(org.smartiscan.notes.R.string.search)
-            textSize = 14f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 35f))
             setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
             gravity = Gravity.CENTER_VERTICAL
             setPadding(Design.px(context, 40f), 0, 0, 0)
             background = Theme.drawable(context, "app.notes.search.field")
             layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, Design.px(context, 90f))
+                FrameLayout.LayoutParams.MATCH_PARENT, Design.px(context, 93f))
         }
         header.addView(fake)
         header.setOnClickListener { onSearchActivated?.invoke() }
@@ -90,22 +89,22 @@ class ListPanel(context: Context) : FrameLayout(context) {
         emptyView.orientation = LinearLayout.VERTICAL
         emptyView.gravity = Gravity.CENTER_HORIZONTAL
         emptyMain.apply {
-            textSize = 17f
-            setTextColor(Color.rgb(0x6e, 0x48, 0x2f))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 50f))
+            setTextColor(0x33734f2c)
         }
         emptyHint.apply {
-            textSize = 14f
-            setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 34f))
+            setTextColor(0x33734f2c)
         }
         emptyView.addView(emptyImage, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = Design.px(context, 900f) })
+            Design.px(context, 300f), Design.px(context, 300f)
+        ).apply { topMargin = Design.px(context, 783f) })
         emptyView.addView(emptyMain, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = Design.px(context, 60f) })
+            LinearLayout.LayoutParams.WRAP_CONTENT, Design.px(context, 67f)
+        ).apply { topMargin = Design.px(context, 45f) })
         emptyView.addView(emptyHint, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = Design.px(context, 15f) })
+            LinearLayout.LayoutParams.WRAP_CONTENT, Design.px(context, 46f)
+        ).apply { topMargin = Design.px(context, 13f) })
         emptyView.visibility = GONE
 
         contentColumn.orientation = LinearLayout.VERTICAL
@@ -240,11 +239,16 @@ class ListPanel(context: Context) : FrameLayout(context) {
         }
     }
 
-    private fun adapterCountOpen(): Boolean = false
+    private fun adapterCountOpen(): Boolean = listView.hasOpenCard()
 
     fun applyTheme() {
-        background = Theme.tiled(context, "app.notes.bg.page")
+        background = null
         emptyImage.setImageDrawable(Theme.drawable(context, "app.notes.list.empty"))
+        val field = searchHeader?.getChildAt(0) as? TextView
+        field?.background = Theme.drawable(context, "app.notes.search.field")
+        field?.setCompoundDrawablesWithIntrinsicBounds(Theme.drawable(context, "app.notes.search.ic_left"), null, null, null)
+        field?.compoundDrawablePadding = Design.px(context, 12f)
+        field?.setPadding(Design.px(context, 20f), 0, 0, 0)
         refreshHeader.applyTheme()
         for (i in 0 until listView.childCount) {
             (listView.getChildAt(i) as? NoteCardView)?.applyTheme()
@@ -259,14 +263,17 @@ class ListPanel(context: Context) : FrameLayout(context) {
     private var searchKey: String? = null
 
     fun reload() {
+        val key = searchKey
+        val folder = folderId
         worker.execute {
-            val key = searchKey
-            val cursor = if (key != null) {
-                NotesRepository.searchNotes(context, key, folderId)
+            val cursor = if (!key.isNullOrEmpty()) {
+                NotesRepository.searchNotes(context, key, folder)
             } else {
-                NotesRepository.queryNotes(context, folderId, nonEmptyOnly = false)
+                NotesRepository.queryNotes(context, folder, nonEmptyOnly = true, excludeSecure = key != null)
             }
             main.post {
+                if (folder != folderId || key != searchKey) { cursor?.close(); return@post }
+                listView.closeOpen()
                 adapter.swapCursor(cursor)
                 updateEmpty()
             }
@@ -276,7 +283,11 @@ class ListPanel(context: Context) : FrameLayout(context) {
     fun enterSearchMode() {
         searchMode = true
         searchKey = ""
-        searchHeader?.visibility = GONE
+        // AbsListView still measures a GONE fixed header. Collapse the child, too.
+        searchHeader?.apply {
+            getChildAt(0).visibility = GONE
+            setPadding(paddingLeft, Design.px(context, 8f), paddingRight, 0)
+        }
         applySearchDim()
         reload()
     }
@@ -297,15 +308,20 @@ class ListPanel(context: Context) : FrameLayout(context) {
         searchMode = false
         searchKey = null
         foreground = null
-        searchHeader?.visibility = VISIBLE
+        searchHeader?.apply {
+            getChildAt(0).visibility = VISIBLE
+            setPadding(paddingLeft, Design.px(context, 18f), paddingRight, 0)
+        }
         reload()
     }
 
     private fun updateEmpty() {
         val empty = adapter.count == 0
+        searchHeader?.visibility = if (empty) GONE else VISIBLE
+        listView.visibility = if (empty) GONE else VISIBLE
         emptyView.visibility = if (empty) VISIBLE else GONE
         if (empty) {
-            val (main, hint) = when (folderId) {
+            val (main, hint) = if (searchMode) "没有搜索结果" to "" else when (folderId) {
                 NotesContract.FOLDER_STARRED -> "没有任何加星便签" to "长按便签或点击星标即可加星"
                 NotesContract.FOLDER_RECYCLE_BIN -> "回收站是空的" to ""
                 NotesContract.FOLDER_IN_CALL -> "没有通话中的便签" to ""
@@ -319,9 +335,13 @@ class ListPanel(context: Context) : FrameLayout(context) {
     // ---------------------------------------------------------- pull to refresh
 
     private var listDragging = false
+    private val refreshEnabled = android.provider.Settings.Secure.getInt(
+        context.contentResolver, "smartiscan_notes_pull_refresh", 0) == 1
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (listDragging) return false // note-drag owns the stream; no pull-refresh
+        // ListFragmentView.needDetectRefreshEvent requires a signed-in cloud account.
+        // Keep the agreed local refresh hook opt-in for testing the original animation.
+        if (!refreshEnabled || listDragging || searchMode) return false
         if (folderId == NotesContract.FOLDER_RECYCLE_BIN) return super.onInterceptTouchEvent(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {

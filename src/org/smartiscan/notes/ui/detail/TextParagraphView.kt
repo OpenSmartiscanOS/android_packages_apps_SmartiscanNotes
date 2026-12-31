@@ -58,24 +58,31 @@ class TextParagraphView(context: Context) : EditText(
     fun bind(p: NoteParagraph) {
         paragraphType = p.type
         centered = p.centered
-        val d = Design.px(context, Dimen.TEXT_PADDING_LEFT)
+        val d = if (p.type == RtfStyle.TYPE_TODO) Design.px(context, 0f) else Design.px(context, Dimen.TEXT_PADDING_LEFT)
         val extraLeft = when (p.type) {
-            RtfStyle.TYPE_LIST -> Design.px(context, 85f) // rtf_list_left_padding 34dp
-            RtfStyle.TYPE_QUOTE -> Design.px(context, 97.5f) // rtf_quote_left_padding 39dp
+            RtfStyle.TYPE_LIST -> Design.px(context, 57f) // R2 text begins at x147
+            RtfStyle.TYPE_QUOTE -> Design.px(context, 57f) // width of the quote sign
             else -> 0
         }
-        setPadding(d + extraLeft, paddingTop, Design.px(context, Dimen.TEXT_PADDING_RIGHT), paddingBottom)
-        textSize = when (p.type) {
-            RtfStyle.TYPE_TITLE -> 18f
-            RtfStyle.TYPE_QUOTE -> 14f
-            else -> 16f
+        val extraBottom = when (p.type) {
+            RtfStyle.TYPE_LIST -> 23f
+            RtfStyle.TYPE_QUOTE -> 22f
+            else -> 0f
         }
+        setPadding(d + extraLeft, 0, Design.px(context, Dimen.TEXT_PADDING_RIGHT), Design.px(context, 8f + extraBottom))
+        minimumHeight = Design.px(context, 107f + extraBottom)
+        val size = when (p.type) {
+            RtfStyle.TYPE_TITLE -> Dimen.TITLE_SIZE
+            RtfStyle.TYPE_QUOTE -> Dimen.QUOTE_TEXT_SIZE
+            else -> Dimen.TEXT_SIZE
+        }
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, size))
         typeface = if (p.type == RtfStyle.TYPE_TITLE) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         setTextColor(
             if (p.type == RtfStyle.TYPE_QUOTE) Color.rgb(0x9e, 0x83, 0x6c)
             else Color.rgb(0x6e, 0x48, 0x2f)
         )
-        gravity = if (p.centered) Gravity.CENTER_HORIZONTAL else (Gravity.TOP or Gravity.START)
+        gravity = if (p.centered) Gravity.CENTER else (Gravity.CENTER_VERTICAL or Gravity.START)
         quoteSign = if (p.type == RtfStyle.TYPE_QUOTE)
             Theme.drawable(context, "app.notes.detail.quote_edit") else null
 
@@ -88,12 +95,8 @@ class TextParagraphView(context: Context) : EditText(
                 spanned.setSpan(StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
-        // A11: a checked to-do row renders struck-through and dimmed
-        if (p.type == RtfStyle.TYPE_TODO && p.checked && spanned.isNotEmpty()) {
-            spanned.setSpan(android.text.style.StrikethroughSpan(), 0, spanned.length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
-        }
+        // TodoTextStyle.decorate uses opacity only, including for an empty row.
+        alpha = if (p.type == RtfStyle.TYPE_TODO && p.checked) 0.3f else 1f
         setText(spanned)
     }
 
@@ -112,7 +115,7 @@ class TextParagraphView(context: Context) : EditText(
             RtfStyle.TYPE_LIST -> {
                 // bullet circle at the first line's vertical center
                 if (lineCount > 0) {
-                    val y = (paddingTop + lineHeight * 0.5f)
+                    val y = (height - paddingBottom + paddingTop) * 0.5f
                     val x = Design.px(context, Dimen.TEXT_PADDING_LEFT) +
                             Design.px(context, 57.5f) / 2f
                     canvas.drawCircle(x, y, Design.pxF(context, 5.825f), bulletPaint)
@@ -123,7 +126,7 @@ class TextParagraphView(context: Context) : EditText(
                     val w = Design.px(context, Dimen.QUOTE_ICON_WIDTH)
                     val h = sign.intrinsicHeight * w / maxOf(sign.intrinsicWidth, 1)
                     val x = Design.px(context, Dimen.TEXT_PADDING_LEFT)
-                    val y = paddingTop + Design.px(context, 10f)
+                    val y = (height - paddingBottom + paddingTop - h) / 2
                     sign.setBounds(x, y, x + w, y + h)
                     sign.draw(canvas)
                 }

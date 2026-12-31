@@ -54,7 +54,7 @@ class ImageParagraphView(context: Context) : RelativeLayout(context) {
             setBackgroundColor(Color.WHITE)
         }
         describe = EditText(context).apply {
-            textSize = 15f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, Dimen.IMAGE_DESCRIBE_TEXT_SIZE))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             maxLines = 2
             background = null
@@ -81,7 +81,7 @@ class ImageParagraphView(context: Context) : RelativeLayout(context) {
         addView(frame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         operators = RelativeLayout(context).apply {
-            setPadding(Design.px(context, 100f), Design.px(context, 15f), Design.px(context, 15f), 0)
+            setPadding(Design.px(context, 100f), Design.px(context, 50f), Design.px(context, 15f), 0)
             visibility = GONE
         }
         deleteBtn = ImageView(context).apply { id = generateViewId() }
@@ -108,41 +108,86 @@ class ImageParagraphView(context: Context) : RelativeLayout(context) {
         editImgBtn.setOnClickListener { onEditImage?.invoke() }
         editDesBtn.setOnClickListener {
             describe.visibility = VISIBLE
+            showOperators(false)
             describe.requestFocus()
+            describe.post { describe.windowInsetsController?.show(android.view.WindowInsets.Type.ime()) }
         }
-        image.setOnClickListener { if (!inEditMode) onOpenImage?.invoke() }
-        describe.setOnFocusChangeListener { _, hasFocus ->
-            if (!hasFocus) onDescribeChanged?.invoke(describe.text.toString())
+        image.setOnClickListener {
+            if (inEditMode) showOperators(operators.visibility != VISIBLE) else onOpenImage?.invoke()
         }
+        describe.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) { onDescribeChanged?.invoke(s.toString()) }
+        })
     }
 
     fun applyTheme() {
-        deleteBtn.setImageDrawable(Theme.drawable(context, "app.notes.detail.image_btn_delete"))
-        editDesBtn.setImageDrawable(Theme.drawable(context, "app.notes.detail.image_btn_edit_des"))
-        editImgBtn.setImageDrawable(Theme.drawable(context, "app.notes.detail.image_btn_edit_img"))
-        dragBtn.setImageDrawable(Theme.drawable(context, "app.notes.detail.image_move"))
+        deleteBtn.setImageDrawable(org.smartiscan.notes.ui.NotesActionBar.iconOrFallback(context, "app.notes.detail.image_btn_delete", "−"))
+        editDesBtn.setImageDrawable(org.smartiscan.notes.ui.NotesActionBar.iconOrFallback(context, "app.notes.detail.image_btn_edit_des", "✎"))
+        editImgBtn.setImageDrawable(org.smartiscan.notes.ui.NotesActionBar.iconOrFallback(context, "app.notes.detail.image_btn_edit_img", "▦"))
+        dragBtn.setImageDrawable(org.smartiscan.notes.ui.NotesActionBar.iconOrFallback(context, "app.notes.detail.image_move", "↕"))
+    }
+
+    private companion object {
+        val decoder = java.util.concurrent.Executors.newSingleThreadExecutor()
+    }
+
+    fun showOperators(show: Boolean) {
+        operators.visibility = if (show) VISIBLE else GONE
+        image.setRenderEffect(if (show) android.graphics.RenderEffect.createBlurEffect(
+            Design.pxF(context, 40f), Design.pxF(context, 40f), android.graphics.Shader.TileMode.CLAMP
+        ) else null)
+        for ((index, v) in listOf(deleteBtn, editDesBtn, editImgBtn).withIndex()) {
+            v.clearAnimation()
+            if (!show) continue
+            fun scale(from: Float, to: Float) = android.view.animation.ScaleAnimation(
+                from, to, from, to, 1, 0.5f, 1, 0.5f).apply { duration = 100L }
+            val anim = android.view.animation.AnimationSet(false)
+            anim.addAnimation(scale(0.3f, 1.3f).apply { interpolator = android.view.animation.AccelerateInterpolator() })
+            anim.addAnimation(android.view.animation.AlphaAnimation(0f, 1f).apply { startOffset = 50; duration = 100 })
+            anim.addAnimation(scale(1f, 1f / 1.3f).apply {
+                startOffset = 100; interpolator = android.view.animation.DecelerateInterpolator()
+            })
+            anim.startOffset = 30L * index
+            v.startAnimation(anim)
+        }
     }
 
     private var inEditMode = false
 
     fun bind(tag: ImageTag.Parsed, editMode: Boolean) {
         inEditMode = editMode
-        operators.visibility = if (editMode) VISIBLE else GONE
-        val file = File(NoteImageStore.attachDir(context), tag.name)
-        if (file.exists()) {
+        showOperators(false)
+        applyTheme()
+        val file = NoteImageStore.fileFor(context, tag.name)
+        frame.background = Theme.drawable(context, "app.notes.detail.image_bg")
+        frame.setPadding(Design.px(context, 102f), Design.px(context, 53f),
+            Design.px(context, 85f), Design.px(context, 78f))
+        val width = Design.px(context, 907f)
+        if (tag.width > 0 && tag.height > 0) {
+            image.layoutParams = image.layoutParams.apply {
+                height = (width.toLong() * tag.height / tag.width).coerceIn(1L, 4096L).toInt()
+            }
+        }
+        val token = Any()
+        image.tag = token
+        image.setImageDrawable(Theme.drawable(context, "app.notes.detail.image_indicator"))
+        if (file != null) decoder.execute {
             val opts = BitmapFactory.Options().apply {
                 inJustDecodeBounds = true
                 BitmapFactory.decodeFile(file.absolutePath, this)
-                inSampleSize = 1
-                while (outWidth / inSampleSize > 2048) inSampleSize *= 2
+                inSampleSize = NoteImageStore.computeSampleSize(outWidth, outHeight, 2048)
                 inJustDecodeBounds = false
             }
-            image.setImageBitmap(BitmapFactory.decodeFile(file.absolutePath, opts))
-        } else {
-            image.setImageDrawable(Theme.drawable(context, "app.notes.detail.image_indicator"))
+            val bmp = BitmapFactory.decodeFile(file.absolutePath, opts)
+            image.post { if (image.tag === token && bmp != null) image.setImageBitmap(bmp) }
         }
+        onDescribeChanged = null
+        describe.isFocusableInTouchMode = editMode
+        describe.isFocusable = editMode
+        describe.setText(tag.describe)
         if (tag.describe.isNotEmpty()) {
-            describe.setText(tag.describe)
             describe.visibility = VISIBLE
         } else {
             describe.visibility = if (editMode && describe.hasFocus()) VISIBLE else GONE

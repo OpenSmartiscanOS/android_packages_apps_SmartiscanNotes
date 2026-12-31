@@ -33,8 +33,8 @@ object ImageTag {
             val hStart = tag.indexOf("h=") + 2
             val hEnd = tag.indexOf(" ", hStart)
             val dStart = tag.indexOf(PREFIX_DESCRIBE) + PREFIX_DESCRIBE.length
-            val dEnd = tag.indexOf(PREFIX_NAME) - 1
-            val nStart = tag.indexOf(PREFIX_NAME) + PREFIX_NAME.length
+            val dEnd = tag.lastIndexOf(PREFIX_NAME) - 1
+            val nStart = tag.lastIndexOf(PREFIX_NAME) + PREFIX_NAME.length
             val nEnd = tag.length - 1
             if (wEnd <= wStart || hEnd <= hStart || nEnd <= nStart) return null
             val describeRaw = if (dEnd > dStart) tag.substring(dStart, dEnd) else ""

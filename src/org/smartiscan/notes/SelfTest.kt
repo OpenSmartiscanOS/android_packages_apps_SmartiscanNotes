@@ -79,11 +79,12 @@ class SelfTest : BroadcastReceiver() {
             passes = 0
             Log.i(TAG, "SELFTEST BEGIN")
 
-            // -- clear out anything left from earlier runs
-            context.contentResolver.delete(
-                Uri.parse("content://${NotesContract.AUTHORITY}/notes_file"), null, null)
-            context.contentResolver.delete(
-                Uri.parse(NotesContract.URI_NOTES_POS), null, null)
+            // The harness is only for an isolated, fresh application directory.
+            val db = org.smartiscan.notes.data.NotesDbHelper.getInstance(context).readableDatabase
+            require(android.database.DatabaseUtils.queryNumEntries(db, "notes_file") == 0L &&
+                android.database.DatabaseUtils.queryNumEntries(db, "notes_pos") == 0L &&
+                android.database.DatabaseUtils.queryNumEntries(db, "notes_folders") == 4L &&
+                NoteImageStore.attachDir(context).list()?.isEmpty() == true)
 
             // 1. position auto-assignment: first insert gets max+1
             val id1 = insertRaw(context, "alpha\nbeta")
@@ -231,15 +232,13 @@ class SelfTest : BroadcastReceiver() {
             }
             NotesRepository.deleteFolder(context, fid.toInt(), true)
 
-            // 22. share composition: text first, then images in order (test images pushed to
-            // sdcard by the verification harness; world-readable so file:// import works)
-            val f1 = java.io.File("/sdcard/Pictures/test_share.png")
-            val uris = mutableListOf<Uri>()
-            if (f1.exists()) {
-                uris.add(Uri.parse("file:///sdcard/Pictures/test_share.png"))
-                uris.add(Uri.parse("file:///sdcard/Pictures/test2.png"))
-            }
-            if (uris.size == 2) {
+            // 22. No dependency on public storage or any user-owned photos.
+            val fixture = File.createTempFile("notes", ".png", context.cacheDir)
+            try {
+                val bitmap = android.graphics.Bitmap.createBitmap(32, 24, android.graphics.Bitmap.Config.ARGB_8888)
+                fixture.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                bitmap.recycle()
+                val uris = List(2) { Uri.fromFile(fixture) }
                 val detail = NoteFactory.buildShareDetail(context, "领头文本", uris, "image/png")
                 val okOrder = detail != null && detail.startsWith("领头文本\n<image") &&
                     detail.length > 20
@@ -249,8 +248,8 @@ class SelfTest : BroadcastReceiver() {
                 val names = detail?.let { ImageTag.imageNames(it) } ?: emptyList()
                 check("share.imported", names.size == 2 && names.all { it.startsWith("Notes_") },
                     "names=$names")
-            } else {
-                check("share.compose", false, "test images missing on sdcard")
+            } finally {
+                fixture.delete()
             }
 
             // 23. provider call(): copyAndChangeImageName duplicates the attachment under a fresh name
@@ -367,41 +366,46 @@ class SelfTest : BroadcastReceiver() {
                 check("md.image.split", paras2.any { it.isImage } && paras2.size >= 2, "n=${paras2.size}")
             }
 
-            // 38. markdown smart enter: unordered list continuation consumes event
-            run {
-                val et = android.widget.EditText(context)
-                et.setText("- item")
-                et.setSelection(et.text.length)
-                val consumed = org.smartiscan.notes.model.MarkdownKeys.processEnter(et, et.text.length)
-                check("mdkey.list.cont", consumed && et.text.toString() == "- item\n- ", "got=${et.text}")
-            }
+            val keys = java.util.concurrent.FutureTask<Unit> {
+                // 38. markdown smart enter: unordered list continuation consumes event
+                run {
+                    val et = android.widget.EditText(context)
+                    et.setText("- item")
+                    et.setSelection(et.text.length)
+                    val consumed = org.smartiscan.notes.model.MarkdownKeys.processEnter(et, et.text.length)
+                    check("mdkey.list.cont", consumed && et.text.toString() == "- item\n- ", "got=${et.text}")
+                }
 
-            // 39. empty list tag + enter deletes the tag
-            run {
-                val et = android.widget.EditText(context)
-                et.setText("- item\n- ")
-                et.setSelection(et.text.length)
-                val consumed = org.smartiscan.notes.model.MarkdownKeys.processEnter(et, et.text.length)
-                check("mdkey.list.empty", consumed && et.text.toString() == "- item\n", "got=${et.text}")
-            }
+                // 39. empty list tag + enter deletes the tag
+                run {
+                    val et = android.widget.EditText(context)
+                    et.setText("- item\n- ")
+                    et.setSelection(et.text.length)
+                    val consumed = org.smartiscan.notes.model.MarkdownKeys.processEnter(et, et.text.length)
+                    check("mdkey.list.empty", consumed && et.text.toString() == "- item\n", "got=${et.text}")
+                }
 
-            // 40. quote continuation inserts "> " and lets default newline land before it
-            run {
-                val et = android.widget.EditText(context)
-                et.setText("> quoted")
-                et.setSelection(et.text.length)
-                val consumed = org.smartiscan.notes.model.MarkdownKeys.processEnter(et, et.text.length)
-                check("mdkey.quote.cont", consumed && et.text.toString() == "> quoted\n> ", "got=${et.text}")
-            }
+                // 40. quote continuation inserts "> " and lets default newline land before it
+                run {
+                    val et = android.widget.EditText(context)
+                    et.setText("> quoted")
+                    et.setSelection(et.text.length)
+                    val consumed = org.smartiscan.notes.model.MarkdownKeys.processEnter(et, et.text.length)
+                    check("mdkey.quote.cont", consumed && et.text.toString() == "> quoted\n> ", "got=${et.text}")
+                }
 
-            // 41. numbered list continuation auto-increments
-            run {
-                val et = android.widget.EditText(context)
-                et.setText("1. first")
-                et.setSelection(et.text.length)
-                val consumed = org.smartiscan.notes.model.MarkdownKeys.processEnter(et, et.text.length)
-                check("mdkey.num.cont", consumed && et.text.toString().startsWith("1. first\n2. "), "got=${et.text}")
+                // 41. numbered list continuation auto-increments
+                run {
+                    val et = android.widget.EditText(context)
+                    et.setText("1. first")
+                    et.setSelection(et.text.length)
+                    val consumed = org.smartiscan.notes.model.MarkdownKeys.processEnter(et, et.text.length)
+                    check("mdkey.num.cont", consumed && et.text.toString().startsWith("1. first\n2. "), "got=${et.text}")
+                }
+
             }
+            context.mainExecutor.execute(keys)
+            keys.get(5, java.util.concurrent.TimeUnit.SECONDS)
 
             // 42. markdown edit model round-trip: raw text fidelity incl newlines
             run {
@@ -411,6 +415,29 @@ class SelfTest : BroadcastReceiver() {
                 check("mdedit.roundtrip", ser == raw, "ser=$ser")
             }
 
+            val prefix = "isolatedsecure42"
+            val id = insertRaw(context, prefix) { it.put("secure", 1) }
+            check("secure.owner", entry(context, id)?.detail == prefix)
+            check("secure.suggestions", NotesRepository.queryNotes(context, 1, excludeSecure = true)?.use { c ->
+                var found = false
+                while (c.moveToNext()) if (NotesRepository.noteFromCursor(c).id == id) found = true
+                !found
+            } == true)
+            check("secure.local", NotesRepository.searchNotes(context, prefix, 1)?.use { it.count == 0 } == true)
+            check("secure.provider", context.contentResolver.call(Uri.parse(NotesContract.URI_NOTES),
+                NotesContract.CALL_SEARCH_APP_CONTENT, prefix, null)?.getBoolean("has_data") == false)
+            check("secure.recent", NotesRepository.queryMostRecentNoteId(context) != id)
+            val img = ImageTag.parse(ImageTag.build(40, 30, "name=hello world", "Notes_X.jpg"))!!
+            val blocks = listOf(
+                org.smartiscan.notes.model.NoteParagraph(1, ""),
+                org.smartiscan.notes.model.NoteParagraph(2, "", img),
+                org.smartiscan.notes.model.NoteParagraph(1, ""),
+                org.smartiscan.notes.model.NoteParagraph(2, "", img),
+                org.smartiscan.notes.model.NoteParagraph(6, "", checked = true))
+            val (detail, styles) = org.smartiscan.notes.model.NoteParagraph.serialize(blocks)
+            val reopened = org.smartiscan.notes.model.NoteParagraph.parse(detail, styles)
+            check("image.empty-neighbors", reopened.map { it.type } == blocks.map { it.type } && reopened.last().checked)
+            check("image.description", reopened.getOrNull(1)?.image?.describe == "name=hello world")
             Log.i(TAG, "SELFTEST END pass=$passes fail=$failures")
         }
 

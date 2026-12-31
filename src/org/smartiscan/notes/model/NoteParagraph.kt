@@ -67,7 +67,7 @@ class NoteParagraph(
             var segIdx = 0
             var chunkOff = 0 // consumed chars inside the current text segment
             if (!styles.isNullOrEmpty()) {
-                for (entry in styles) {
+                for ((index, entry) in styles.withIndex()) {
                     val style = entry.second
                     if (style.type == RtfStyle.TYPE_IMAGE) {
                         // advance to the next image segment
@@ -86,20 +86,17 @@ class NoteParagraph(
                         }
                         continue
                     }
-                    // text entry: consume from the current text chunk
-                    while (segIdx < segs.size && segs[segIdx].tag != null) {
-                        segIdx++ // skip image with no entry (should not happen when serialized consistently)
-                        chunkOff = 0
-                    }
-                    if (segIdx >= segs.size) break
-                    val chunk = segs[segIdx].text!!
-                    var len = style.length
-                    val sliceEnd = (chunkOff + len).coerceAtMost(chunk.length)
-                    var slice = chunk.substring(chunkOff.coerceAtMost(chunk.length), sliceEnd)
-                    // newline belongs to boundary accounting only between two text paragraphs
-                    if (slice.endsWith("\n")) slice = slice.substring(0, slice.length - 1)
-                    chunkOff = sliceEnd
-                    if (chunkOff >= chunk.length) {
+                    // A zero-length style has no segment, e.g. between adjacent images.
+                    // Consume a separator only if the following style is also text.
+                    val chunk = segs.getOrNull(segIdx)?.text.orEmpty()
+                    val len = style.length.coerceIn(0, chunk.length - chunkOff)
+                    val end = chunkOff + len
+                    val next = styles.getOrNull(index + 1)?.second
+                    val separated = next != null && next.type != RtfStyle.TYPE_IMAGE
+                    val raw = chunk.substring(chunkOff, end)
+                    val slice = if (separated) raw.removeSuffix("\n") else raw
+                    chunkOff = end
+                    if (chunk.isNotEmpty() && end == chunk.length) {
                         segIdx++
                         chunkOff = 0
                     }
@@ -146,7 +143,7 @@ class NoteParagraph(
                 while (true) {
                     val m = NotesContract.IMAGE_TAG_REGEX.find(rest) ?: break
                     if (m.range.first > 0) segments.add(rest.substring(0, m.range.first))
-                    ImageTag.parse(m.value)?.let { segments.add(it) }
+                    segments.add(ImageTag.parse(m.value) ?: m.value)
                     rest = rest.substring(m.range.last + 1)
                 }
                 if (rest.isNotEmpty() || segments.isEmpty()) segments.add(rest)
@@ -232,9 +229,7 @@ class NoteParagraph(
                 if (m.range.first > textStart) {
                     out.add(NoteParagraph(RtfStyle.TYPE_NORMAL, src.substring(textStart, m.range.first)))
                 }
-                ImageTag.parse(m.value)?.let { tag ->
-                    out.add(NoteParagraph(RtfStyle.TYPE_IMAGE, "", tag))
-                }
+                out.add(imageOrText(m.value))
                 pos = m.range.last + 1
                 textStart = pos
             }

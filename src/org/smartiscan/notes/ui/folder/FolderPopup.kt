@@ -24,6 +24,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -77,31 +78,40 @@ class FolderPopup(
         }
         hasUserFolder = this.folders.any { it.id >= NotesContract.FOLDER_USER_BASE }
 
-        val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        // arrow pointing up at the title
+        // Keep the popup's transparent margins independent of the nine-patch's
+        // density-specific padding. The shared drawing surface has its own shadow.
+        val root = FrameLayout(context)
+        val yInset = Design.px(context, if (moveMode) 114f else 95f)
         val arrow = ImageView(context).apply {
             setImageDrawable(Theme.drawable(context, "app.notes.folder.arrow"))
         }
-        val arrowLp = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-        arrowLp.gravity = Gravity.CENTER_HORIZONTAL
-        root.addView(arrow, arrowLp)
-
+        root.addView(arrow, FrameLayout.LayoutParams(-2, -2,
+            if (moveMode) Gravity.START else Gravity.CENTER_HORIZONTAL).apply {
+            if (moveMode) marginStart = Design.px(context, 126f)
+            topMargin = yInset - Design.px(context, 32f)
+        })
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = Design.pxF(context, 15f)
+            }
+            clipToOutline = true
+        }
+        val surface = FrameLayout(context).apply {
             background = Theme.drawable(context, "app.notes.folder.popup_bg")
+            setPadding(Design.px(context, 60f), Design.px(context, 34f), Design.px(context, 60f), Design.px(context, 64f))
         }
         if (moveMode) {
             val caption = TextView(context).apply {
-                text = "移动到"
-                textSize = 12f
+                text = "转移至其他文件夹"
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 30f))
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
-                gravity = Gravity.CENTER
-                setPadding(0, Design.px(context, 20f), 0, Design.px(context, 10f))
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, 0)
             }
-            body.addView(caption)
+            body.addView(caption, LinearLayout.LayoutParams(-1, Design.px(context, 75f)).apply { marginStart = Design.px(context, 30f) })
         }
         adapter = FolderAdapter()
         listView = ListView(context).apply {
@@ -112,7 +122,7 @@ class FolderPopup(
         }
         body.addView(listView, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
-            0, 1f
+            Design.px(context, Dimen.FOLDER_ITEM_MINI_HEIGHT * minOf(8, this.folders.size))
         ))
         // divider above the bottom bar (A11: #e9e9e9 0.7dp)
         val div = View(context).apply { setBackgroundColor(Color.parseColor("#e9e9e9")) }
@@ -122,7 +132,8 @@ class FolderPopup(
         // bottom action bar: two ImageViews (A11 menu_button_*), minHeight 46dp
         val bottom = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            minimumHeight = Design.px(context, Dimen.FOLDER_BOTTOM_MIN_HEIGHT)
+            minimumHeight = Design.px(context, if (moveMode) 112f else 110f)
+            setBackgroundColor(0xfff9f9f9.toInt())
             gravity = Gravity.CENTER_VERTICAL
         }
         leftAction = ImageView(context).apply {
@@ -133,29 +144,28 @@ class FolderPopup(
             scaleType = ImageView.ScaleType.CENTER
             setOnClickListener { onRightAction() }
         }
-        if (!moveMode) {
-            bottom.addView(leftAction, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-            bottom.addView(rightAction, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-        } else {
-            // move mode keeps a single centered create-folder action
-            bottom.addView(rightAction, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-        }
+        val size = Design.px(context, 90f)
+        val iconHeight = Design.px(context, 70f)
+        bottom.setPadding(Design.px(context, 20f), 0, Design.px(context, 20f), 0)
+        if (!moveMode) bottom.addView(leftAction, LinearLayout.LayoutParams(size, iconHeight))
+        bottom.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+        bottom.addView(rightAction, LinearLayout.LayoutParams(size, iconHeight))
         body.addView(bottom)
-        root.addView(body)
-
-        // A11: screenWidth - 60dp*2 — on the 1080px design grid that is 780px
-        val width = Design.px(context, 780f)
-        val height = (Design.shortSide(context) * 1.3f).toInt()
-        popup = PopupWindow(root, width, height, true).apply {
+        surface.addView(body, FrameLayout.LayoutParams(-1, -2))
+        root.addView(surface, FrameLayout.LayoutParams(-1, -2).apply {
+            marginStart = Design.px(context, 18f)
+            marginEnd = marginStart
+            topMargin = yInset - Design.px(context, 34f)
+        })
+        arrow.bringToFront()
+        val width = Design.px(context, 936f)
+        popup = PopupWindow(root, width, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            elevation = Design.px(context, 20f).toFloat()
         }
-        root.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        popup?.showAsDropDown(anchor, (anchor.width - width) / 2, 0)
+        val point = IntArray(2).also { anchor.getLocationOnScreen(it) }
+        val x = if (moveMode) -point[0] else (anchor.width - width) / 2 - Design.px(context, 1f)
+        popup?.showAsDropDown(anchor, x, Design.px(context, if (moveMode) -114f else -120f))
         updateBottomState()
     }
 
@@ -179,6 +189,25 @@ class FolderPopup(
         updateBottomState()
     }
 
+    private fun actionIcon(glyph: String): android.graphics.drawable.Drawable {
+        val size = Design.px(context, 70f)
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.DKGRAY
+            textSize = Design.textPx(context, 48f)
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+        val canvas = android.graphics.Canvas(bitmap)
+        paint.style = android.graphics.Paint.Style.STROKE
+        paint.strokeWidth = Design.pxF(context, 2f)
+        paint.color = 0xffd4d4d4.toInt()
+        canvas.drawRoundRect(1f, 1f, size - 1f, size - 1f, size * .15f, size * .15f, paint)
+        paint.style = android.graphics.Paint.Style.FILL
+        paint.color = Color.DKGRAY
+        canvas.drawText(glyph, size / 2f, (size - paint.ascent() - paint.descent()) / 2f, paint)
+        return android.graphics.drawable.BitmapDrawable(context.resources, bitmap)
+    }
+
     private fun updateBottomState() {
         if (!::leftAction.isInitialized || !::rightAction.isInitialized) return
         // A11 updateViewByEditState: left = edit/back, right = add/delete
@@ -186,6 +215,8 @@ class FolderPopup(
             if (editMode) "app.notes.folder.action_back" else "app.notes.folder.action_edit"))
         rightAction.setImageDrawable(Theme.drawable(context,
             if (editMode) "app.notes.folder.action_delete" else "app.notes.folder.action_add"))
+        if (rightAction.drawable == null) rightAction.setImageDrawable(actionIcon(if (editMode) "−" else "+"))
+        if (leftAction.drawable == null) leftAction.setImageDrawable(actionIcon(if (editMode) "←" else "☷"))
         // left enabled only when a user folder exists to edit (alpha 255/76)
         val leftOn = editMode || hasUserFolder
         leftAction.imageAlpha = if (leftOn) 255 else 76
@@ -250,7 +281,7 @@ class FolderRowView(context: Context) : RelativeLayout(context) {
         icon.id = generateViewId()
         nameView.apply {
             id = generateViewId()
-            textSize = 16f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 40f))
             setTextColor(Color.rgb(0x6e, 0x48, 0x2f))
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.END
@@ -258,7 +289,7 @@ class FolderRowView(context: Context) : RelativeLayout(context) {
         }
         countView.apply {
             id = generateViewId()
-            textSize = 12f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 30f))
             setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
         }
         tick.id = generateViewId()
@@ -269,7 +300,7 @@ class FolderRowView(context: Context) : RelativeLayout(context) {
         })
         addView(icon, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             addRule(RIGHT_OF, checkbox.id); addRule(CENTER_VERTICAL)
-            marginStart = Design.px(context, Dimen.FOLDER_NAME_MARGIN_LEFT)
+            marginStart = Design.px(context, Dimen.FOLDER_ICON_MARGIN_LEFT)
         })
         addView(nameView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             addRule(RIGHT_OF, icon.id); addRule(CENTER_VERTICAL)
@@ -350,7 +381,9 @@ class FolderRowView(context: Context) : RelativeLayout(context) {
         } else {
             setOnClickListener { onPick() }
         }
-        background = if (selected && !editMode)
-            Theme.drawable(context, "app.notes.folder.item_bg_pressed") else null
+        background = android.graphics.drawable.StateListDrawable().apply {
+            Theme.drawable(context, "app.notes.folder.item_bg_pressed")?.let { addState(intArrayOf(android.R.attr.state_pressed), it) }
+            addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
+        }
     }
 }

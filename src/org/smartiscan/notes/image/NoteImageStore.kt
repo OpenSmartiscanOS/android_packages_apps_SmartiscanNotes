@@ -44,7 +44,7 @@ object NoteImageStore {
     fun isSavedName(name: String): Boolean = name.startsWith(NotesContract.ATTACH_PREFIX)
 
     fun generateName(): String =
-        NotesContract.ATTACH_PREFIX + System.currentTimeMillis() + ".jpg"
+        NotesContract.ATTACH_PREFIX + java.util.UUID.randomUUID() + ".jpg"
 
     fun generateCropName(): String {
         val now = java.text.SimpleDateFormat("MMdd_HHmmss", Locale.US).format(java.util.Date())
@@ -76,14 +76,12 @@ object NoteImageStore {
                 buf.toByteArray()
             }
         } catch (e: Exception) {
-            android.util.Log.w(TAG, "import open failed uri=$uri", e)
             null
         } ?: return null
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            android.util.Log.w(TAG, "import decode-bounds failed uri=$uri w=${bounds.outWidth}")
             return null
         }
         if (bounds.outWidth > 20000 || bounds.outHeight > 20000) return null
@@ -141,8 +139,6 @@ object NoteImageStore {
         val f = fileFor(context, name) ?: return false
         return !f.exists() || f.delete()
     }
-
-    private const val TAG = "NoteImageStore"
 
     fun computeSampleSize(width: Int, height: Int, cap: Int): Int {
         var sample = 1

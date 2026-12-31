@@ -150,7 +150,7 @@ object LongImageRenderer {
         private val startY = dp(c, 14f)          // two_side_align_view_start_y — first baseline
         private val padL = dp(c, 7f)             // preview_detail_text_padding
         private val padR = dp(c, 7f)
-        private val spacingExtra = dp(c, 5.5f)
+        private val spacingExtra = (dp(c, 5.5f) + .5f).toInt().toFloat() // A11 getDimensionPixelSize
         private val mult = 1.2f                  // Preview.MULT
 
         private class PP {
@@ -430,7 +430,7 @@ object LongImageRenderer {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
-        val f = File(NoteImageStore.attachDir(c), tag.name)
+        val f = NoteImageStore.fileFor(c, tag.name) ?: return null
         if (!f.exists()) return null
         val opts = BitmapFactory.Options().apply {
             inJustDecodeBounds = true

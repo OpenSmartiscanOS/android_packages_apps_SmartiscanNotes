@@ -28,7 +28,6 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
     var textView: TextParagraphView? = null
         private set
     private var imageView: ImageParagraphView? = null
-    private var todoBox: CheckBox? = null
     private var currentIsImage = false
 
     var onTextChanged: (() -> Unit)? = null
@@ -43,16 +42,22 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
     var onConvertToList: (() -> Unit)? = null
     var onSelChanged: ((Int, Int) -> Unit)? = null
     var markdownMode = false
+    var plainMode = false
+    var allowToggle = true
 
     init {
         background = Theme.drawable(context, "app.notes.detail.item_bg")
     }
 
+    private var bound: NoteParagraph? = null
     private val watcher = object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
         override fun afterTextChanged(s: Editable?) {
-            if (!binding) onTextChanged?.invoke()
+            if (!binding) {
+                bound?.let { syncTo(it) }
+                onTextChanged?.invoke()
+            }
         }
     }
     private var binding = false
@@ -60,6 +65,11 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
     fun bind(p: NoteParagraph, editMode: Boolean) {
         alpha = 1f
         binding = true
+        bound = p
+        setPadding(0, 0, 0, 0)
+        background = Theme.drawable(context, "app.notes.detail.item_bg")
+        setPadding(0, 0, 0, 0)
+        minimumHeight = Design.px(context, 107f)
         removeAllViews()
         if (p.isImage) {
             currentIsImage = true
@@ -93,6 +103,7 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
                     if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                     when (keyCode) {
                         KeyEvent.KEYCODE_ENTER -> {
+                            if (plainMode) return@setOnKeyListener false
                             if (markdownMode) {
                                 // markdown: newline stays inside the editor; smart
                                 // continuation may consume it (A11 EditKeyProcessor)
@@ -107,7 +118,7 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
                         KeyEvent.KEYCODE_SPACE -> {
                             // RTF mode: "-" + space at line start converts the
                             // paragraph to a list (A11 processSpaceKey)
-                            if (!markdownMode && it.selectionStart == it.selectionEnd) {
+                            if (!plainMode && !markdownMode && it.selectionStart == it.selectionEnd) {
                                 val txt = it.text?.toString() ?: ""
                                 val beforeCursor = txt.substring(0, it.selectionStart.coerceIn(0, txt.length))
                                 if (beforeCursor == "-") {
@@ -140,22 +151,28 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
             tv.isCursorVisible = editMode
             tv.bind(p)
             if (p.type == RtfStyle.TYPE_TODO) {
-                val cb = todoBox ?: CheckBox(context).also { todoBox = it }
+                val cb = CheckBox(context)
                 cb.setOnCheckedChangeListener(null)
                 cb.isChecked = p.checked
+                cb.isEnabled = editMode || allowToggle
                 cb.setOnCheckedChangeListener { _, checked -> onTodoToggle?.invoke(checked) }
                 cb.id = generateViewId()
                 val cbSize = Design.px(context, 71.675f) // rtf_checkbox_size 28.67dp
                 addView(cb, LayoutParams(cbSize, cbSize).apply {
-                    marginStart = Design.px(context, 83.325f) // rtf_todo_icon_padding_left 33.33dp
-                    topMargin = Design.px(context, 10f)
+                    marginStart = Design.px(context, 82f) // -7px parent inset, A11 list_rtf_view checkbox left
+                    topMargin = Design.px(context, 17f)
                 })
                 tv.id = generateViewId()
                 addView(tv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                     addRule(RIGHT_OF, cb.id)
                 })
                 // checkbox draws via theme if available
-                cb.background = Theme.drawable(context, "app.notes.quickbar.ic_gtasks")
+                val icon = Theme.drawable(context, if (p.checked) "app.notes.quickbar.ic_gtasks_light"
+                    else "app.notes.quickbar.ic_gtasks")
+                if (icon != null) {
+                    cb.buttonDrawable = null
+                    cb.background = icon
+                }
             } else {
                 addView(tv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             }
@@ -169,7 +186,10 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
         binding = false
     }
 
+    fun showImageControls() { imageView?.showOperators(true) }
+
     fun syncTo(p: NoteParagraph) {
+        if (bound !== p || binding) return // a pending layout may have shifted this row
         if (!p.isImage) {
             textView?.let { tv ->
                 p.text = tv.text.toString()

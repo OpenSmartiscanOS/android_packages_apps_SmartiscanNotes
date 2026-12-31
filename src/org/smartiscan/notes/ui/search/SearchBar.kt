@@ -37,30 +37,28 @@ class SearchBar(context: Context) : LinearLayout(context) {
         // same brown tile as the action bar it replaces (A11: the search bar
         // slides up into the title area, keeping the brown bar background)
         background = Theme.tiled(context, "app.notes.titlebar.bg")
-        val sidePad = Design.px(context, 19f)
+        val sidePad = Design.px(context, 15f)
         setPadding(sidePad, 0, 0, 0)
-
-
 
         // white capsule field: search.field ninepatch + ic_left magnifier inside
         val field = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = Theme.drawable(context, "app.notes.search.field")
-            val pl = Design.px(context, 20f)
+            val pl = Design.px(context, 15f)
             setPadding(pl, 0, pl, 0)
         }
         val icon = ImageView(context).apply {
             setImageDrawable(Theme.drawable(context, "app.notes.search.ic_left"))
         }
-        val iconSz = Design.px(context, 50f)
+        val iconSz = Design.px(context, 60f)
         field.addView(icon, LayoutParams(iconSz, iconSz))
 
         input = EditText(context).apply {
-            textSize = 15f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 37.5f))
             setTextColor(Color.rgb(0x40, 0x33, 0x28))
             setHintTextColor(Color.rgb(0xb9, 0xa6, 0x91))
-            hint = context.getString(org.smartiscan.notes.R.string.search)
+            setPadding(0, 0, 0, 0)
             setBackgroundColor(Color.TRANSPARENT)
             inputType = android.view.inputmethod.EditorInfo.TYPE_CLASS_TEXT or android.view.inputmethod.EditorInfo.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setSingleLine()
@@ -78,10 +76,8 @@ class SearchBar(context: Context) : LinearLayout(context) {
             })
         }
         field.addView(input, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginStart = Design.px(context, 14f)
+            marginStart = Design.px(context, 15f)
         })
-
-
 
         // in-field clear button (A11 search.ic_clear: grey x in a circle), text-gated
         clear = ImageView(context).apply {
@@ -94,7 +90,7 @@ class SearchBar(context: Context) : LinearLayout(context) {
             marginStart = Design.px(context, 8f)
         })
 
-        addView(field, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        addView(field, LayoutParams(0, Design.px(context, 78f), 1f))
 
         // cancel X outside the field (A11 smartisanos SearchBar cancel button):
         // bold white x on the brown bar, drawn — the A11 theme ships no bitmap for it
@@ -116,7 +112,15 @@ class SearchBar(context: Context) : LinearLayout(context) {
             contentDescription = context.getString(android.R.string.cancel)
             setOnClickListener { onCancel?.invoke() }
         }
-        addView(cancel, LayoutParams(Design.px(context, 123f), LayoutParams.MATCH_PARENT))
+        addView(cancel, LayoutParams(Design.px(context, 90f), Design.px(context, 90f)).apply {
+            marginStart = sidePad
+            marginEnd = sidePad
+        })
+    }
+
+    fun setQuery(key: String) {
+        input.setText(key)
+        input.setSelection(input.length())
     }
 
     fun activate() {

@@ -30,7 +30,6 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.RelativeLayout
 import android.widget.TextView
-import java.util.concurrent.Executors
 import org.smartiscan.notes.NotesContract
 import org.smartiscan.notes.data.NotesRepository
 import org.smartiscan.notes.model.NoteParagraph
@@ -38,7 +37,6 @@ import org.smartiscan.notes.model.NoteTime
 import org.smartiscan.notes.model.RtfStyle
 import org.smartiscan.notes.ui.Dimen
 import org.smartiscan.notes.ui.Theme
-import org.smartiscan.sdk.theme.ThemeManager
 import org.smartiscan.ui.Design
 
 class DetailPanel(context: Context) : FrameLayout(context) {
@@ -88,11 +86,27 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     var editMode = false
         private set
     private var dirty = false
+    private var readOnly = false
+    var physicalFolder = NotesContract.FOLDER_ALL
+        private set
+    val moveAnchor: View get() = folderMove
+    fun setFolder(id: Int, title: String) {
+        physicalFolder = id
+        folderMove.text = title
+    }
+    private val footer = View(context)
+    private var markdownPreview: List<NoteParagraph>? = null
+    private var removed = mutableSetOf<String>()
+    private fun refreshPreview() {
+        markdownPreview = if (!editMode && formattingMode == NotesContract.FORMAT_MARKDOWN)
+            NoteParagraph.parseMarkdown(NoteParagraph.serializeMarkdownEdit(paragraphs)) else null
+    }
+
     private var formattingMode = 1
     private var folderTitle = ""
     private var modifyTime = 0L
     private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = NotesRepository.worker
 
     init {
         quickBar = QuickInputBar(context)
@@ -124,11 +138,11 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         }
         headerView = RelativeLayout(context).apply {
             minimumHeight = Design.px(context, Dimen.DETAIL_HEADER_HEIGHT)
-            background = Theme.tiled(context, "app.notes.detail.header_bg")
+            background = Theme.drawable(context, "app.notes.detail.header_bg")
         }
         folderMove = TextView(context).apply {
             id = generateViewId()
-            textSize = 10f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 25f))
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
             gravity = android.view.Gravity.CENTER
@@ -139,7 +153,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         }
         timeView = TextView(context).apply {
             id = generateViewId()
-            textSize = 10f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 25f))
             setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
             // A11: drawableRight separators detail_page_header_line / _with_lock
             val sep = Theme.drawable(context, "app.notes.detail.header_line")
@@ -149,7 +163,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         }
         countView = TextView(context).apply {
             id = generateViewId()
-            textSize = 10f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 25f))
             setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
             // A11 showLock: the count trailing drawable exists ONLY for secure notes
             // (detail_page_header_line_with_lock); plain notes carry no drawable at all.
@@ -157,6 +171,9 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         starBox = CheckBox(context).apply {
             id = generateViewId()
             buttonDrawable = null
+            minHeight = 0
+            minWidth = 0
+            gravity = android.view.Gravity.CENTER
             background = null
         }
         formatIcon = ImageView(context).apply { id = generateViewId() }
@@ -175,34 +192,40 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         ).apply {
             addRule(RelativeLayout.RIGHT_OF, timeView.id)
             addRule(RelativeLayout.CENTER_VERTICAL)
-            marginStart = Design.px(context, 12.5f)
         })
         headerView.addView(formatIcon, RelativeLayout.LayoutParams(
             RelativeLayout.LayoutParams.WRAP_CONTENT, RelativeLayout.LayoutParams.WRAP_CONTENT
         ).apply {
             addRule(RelativeLayout.ALIGN_PARENT_RIGHT)
             addRule(RelativeLayout.CENTER_VERTICAL)
-            marginEnd = Design.px(context, 40f)
+            marginEnd = Design.px(context, 25f)
         })
         headerView.addView(starBox, RelativeLayout.LayoutParams(
-            RelativeLayout.LayoutParams.WRAP_CONTENT, RelativeLayout.LayoutParams.WRAP_CONTENT
+            Design.px(context, 80f), Design.px(context, 54f)
         ).apply {
             addRule(RelativeLayout.LEFT_OF, formatIcon.id)
+            marginEnd = Design.px(context, 10f)
             addRule(RelativeLayout.CENTER_VERTICAL)
         })
         listView.addHeaderView(headerView)
-        val footer = View(context).apply {
+        footer.apply {
+            setOnClickListener { if (!editMode) enterEdit(paragraphs.lastIndex) }
             minimumHeight = Design.px(context, 2200f)
             background = Theme.drawable(context, "app.notes.detail.footer_bg")
         }
         listView.addFooterView(footer)
+        listView.itemsCanFocus = true
 
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(listView, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        addView(column)
+        addView(column, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+            topMargin = Design.px(context, -2f)
+            leftMargin = Design.px(context, -7.5f)
+            rightMargin = leftMargin
+        })
         addView(quickBar, LayoutParams(
             LayoutParams.MATCH_PARENT, Design.px(context, Dimen.QUICKBAR_HEIGHT),
             android.view.Gravity.BOTTOM
@@ -237,6 +260,12 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     fun bindNote(entry: NotesRepository.NoteEntry, folderName: String) {
         noteId = entry.id
         folderTitle = folderName
+        physicalFolder = entry.folderId
+        readOnly = entry.inTrash
+        folderMove.isEnabled = !readOnly
+        formatIcon.isEnabled = !readOnly
+        starBox.isEnabled = !readOnly
+        folderMove.alpha = if (readOnly) 0.3f else 1f
         formattingMode = entry.formatMode
         quickBar.setFormatMode(entry.formatMode)
         modifyTime = entry.modifyTime
@@ -246,6 +275,9 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         } else {
             paragraphs.addAll(NoteParagraph.parse(entry.detail, entry.rtfStyle))
         }
+        if (paragraphs.firstOrNull()?.isImage == true) paragraphs.add(0, NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
+        if (paragraphs.lastOrNull()?.isImage == true) paragraphs.add(NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
+        refreshPreview()
         folderMove.text = folderName
         timeView.text = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ENGLISH).format(java.util.Date(entry.modifyTime))
         starBox.setOnCheckedChangeListener(null)
@@ -261,10 +293,15 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         adapter.notifyDataSetChanged()
     }
 
+    fun restrictToNewNote() {
+        folderMove.isEnabled = false
+        countView.setCompoundDrawablesWithIntrinsicBounds(null, null, Theme.drawable(context, "app.notes.detail.header_line_lock"), null)
+    }
+
     private fun updateStarIcon() {
-        val d = ThemeManager.from(context).getDrawable("app.notes.detail.star", if (starBox.isChecked) 1 else 0)
-            ?: Theme.drawable(context, "app.notes.detail.star")
+        val d = Theme.drawable(context, "app.notes.detail.star")
         starBox.setCompoundDrawablesWithIntrinsicBounds(d, null, null, null)
+        starBox.text = if (d != null) "" else if (starBox.isChecked) "★" else "☆"
     }
 
     private fun updateFormatIcon() {
@@ -273,7 +310,8 @@ class DetailPanel(context: Context) : FrameLayout(context) {
             1 -> "app.notes.detail.format_rtf"
             else -> "app.notes.detail.format_none"
         }
-        formatIcon.setImageDrawable(Theme.drawable(context, key))
+        formatIcon.setImageDrawable(org.smartiscan.notes.ui.NotesActionBar.iconOrFallback(context, key,
+            when (formattingMode) { 1 -> "R"; 2 -> "M"; else -> "T" }))
     }
 
     fun setFormattingMode(mode: Int) {
@@ -281,6 +319,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         syncFromViews()
         convertContent(formattingMode, mode)
         formattingMode = mode
+        refreshPreview()
         quickBar.setFormatMode(mode)
         updateFormatIcon()
         dirty = true
@@ -325,7 +364,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
                 if (from == md) {
                     val raw = NoteParagraph.serializeMarkdownEdit(paragraphs)
                     paragraphs.clear()
-                    paragraphs.add(NoteParagraph(RtfStyle.TYPE_NORMAL, raw))
+                    paragraphs.addAll(NoteParagraph.parse(raw, null))
                 } else {
                     for (p in paragraphs) {
                         if (!p.isImage) {
@@ -354,35 +393,63 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     }
 
     fun applyTheme() {
-        background = Theme.tiled(context, "app.notes.bg.page")
+        background = null
+        headerView.setPadding(0, 0, 0, 0)
         headerView.background = Theme.drawable(context, "app.notes.detail.header_bg")
+        folderMove.setPadding(0, 0, 0, 0)
+        folderMove.background = Theme.drawable(context, "app.notes.folder.more_bg")
+        timeView.setCompoundDrawablesWithIntrinsicBounds(null, null, Theme.drawable(context, "app.notes.detail.header_line"), null)
+        footer.setPadding(0, 0, 0, 0)
+        footer.background = Theme.drawable(context, "app.notes.detail.footer_bg")
+        updateStarIcon()
+        updateFormatIcon()
+        val focus = focusedParagraphIndex()
+        val cursor = findTextView(focus)?.selectionEnd ?: -1
+        adapter.notifyDataSetChanged()
+        if (editMode && imeVisible) refocus(focus, cursor)
+        headerView.setPadding(Design.px(context, 95f), 0, 0, 0)
         quickBar.applyTheme()
     }
 
     // ------------------------------------------------------------ editing
 
     fun enterEdit(paragraphIndex: Int, cursor: Int = -1) {
+        if (readOnly || noteId <= 0) return
+        val target = if (markdownPreview != null) {
+            val images = markdownPreview!!.take(paragraphIndex.coerceAtLeast(0)).count { it.isImage }
+            paragraphs.indices.filter { !paragraphs[it].isImage }.getOrNull(images) ?: 0
+        } else paragraphIndex
+        if (paragraphs.getOrNull(target)?.isImage == true && target == paragraphs.lastIndex) {
+            paragraphs.add(NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
+        }
         editMode = true
+        refreshPreview()
         listener?.onEditModeChanged(true)
         adapter.notifyDataSetChanged()
         updateQuickBarVisibility()
-        refocus(paragraphIndex, cursor)
+        refocus(if (paragraphs.getOrNull(target)?.isImage == true) target + 1 else target, cursor)
     }
 
     /** restore focus+cursor after a rebind — row recycling may otherwise drop them */
     private fun refocus(paragraphIndex: Int, cursor: Int) {
-        listView.post {
-            val v = findTextView(paragraphIndex) ?: return@post
-            v.requestFocus()
-            if (cursor >= 0) v.setSelection(cursor.coerceAtMost(v.text.length))
-            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.showSoftInput(v, InputMethodManager.SHOW_IMPLICIT)
-        }
+        listView.viewTreeObserver.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            override fun onGlobalLayout() {
+                listView.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                if (!editMode || !isAttachedToWindow) return
+                val v = findTextView(paragraphIndex) ?: return
+                v.requestFocus()
+                v.setSelection(if (cursor < 0) v.text.length else cursor.coerceAtMost(v.text.length))
+                v.post { if (v.hasFocus() && editMode) v.windowInsetsController?.show(android.view.WindowInsets.Type.ime()) }
+            }
+        })
+        listView.requestLayout()
     }
 
     fun exitEdit() {
         syncFromViews() // flush typed text before the rebind wipes it from the views
         editMode = false
+        refreshPreview()
+        saveNow()
         listener?.onEditModeChanged(false)
         adapter.notifyDataSetChanged()
         updateQuickBarVisibility()
@@ -418,6 +485,14 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         syncFromViews()
         val v = findTextView(index) ?: return
         val p = paragraphs[index]
+        if (p.text.isEmpty() && p.type != RtfStyle.TYPE_NORMAL) {
+            p.type = RtfStyle.TYPE_NORMAL
+            p.checked = false
+            dirty = true
+            adapter.notifyDataSetChanged()
+            refocus(index, 0)
+            return
+        }
         val pos = v.selectionStart.coerceAtLeast(0)
         val full = v.text.toString()
         val before = full.substring(0, pos)
@@ -456,7 +531,6 @@ class DetailPanel(context: Context) : FrameLayout(context) {
      *  after an image the image enters operation mode (empty text sandwiched
      *  between two images is removed instead); otherwise merge with previous. */
     private fun mergeWithPrevious(index: Int) {
-        if (index <= 0) return
         syncFromViews()
         val p = paragraphs[index]
         if (formattingMode != org.smartiscan.notes.NotesContract.FORMAT_MARKDOWN &&
@@ -468,6 +542,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
             refocus(index, 0)
             return
         }
+        if (index <= 0) return
         val prev = paragraphs[index - 1]
         if (prev.isImage) {
             // empty text sandwiched between two images is removed outright
@@ -479,9 +554,8 @@ class DetailPanel(context: Context) : FrameLayout(context) {
                 updateCount()
                 return
             }
-            // otherwise consume the event — in edit mode the image operators are
-            // already visible; A11 additionally scrolls and focuses the image
-            // operation state (polish: focus-shift animation not yet replicated)
+            val child = index - 1 + listView.headerViewsCount - listView.firstVisiblePosition
+            (listView.getChildAt(child) as? ParagraphRow)?.showImageControls()
             return
         }
         val joinPos = prev.text.length
@@ -618,18 +692,19 @@ class DetailPanel(context: Context) : FrameLayout(context) {
             QuickInputBar.ACTION_QUOTE -> p.type = toggle(p.type, RtfStyle.TYPE_QUOTE)
             QuickInputBar.ACTION_TODO -> p.type = toggle(p.type, RtfStyle.TYPE_TODO)
         }
+        if (p.type == RtfStyle.TYPE_TITLE) p.bold.clear()
+        if (p.type !in listOf(RtfStyle.TYPE_NORMAL, RtfStyle.TYPE_TITLE)) p.centered = false
         dirty = true
         val v = findTextView(idx)
         val cursor = v?.selectionEnd ?: -1
-        v?.retype(p)
         adapter.notifyDataSetChanged()
         updateCount()
-        if (action != QuickInputBar.ACTION_BOLD) refocus(idx, cursor)
+        refocus(idx, cursor)
     }
 
     /** selection fully covered by bold ranges? (A11 NStringUtils.isSelectionBold) */
     private fun isSelectionBold(p: NoteParagraph, s: Int, e: Int): Boolean {
-        if (p.bold.isEmpty()) return false
+        if (p.bold.isEmpty() || e < s) return false
         if (s == e) {
             // cursor inside a bold range counts as bold-active
             return p.bold.any { s > it.start && s <= it.start + it.length }
@@ -664,7 +739,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         val ed = v.text ?: return
         val text = ed.toString()
         val sel = v.selectionStart.coerceAtLeast(0)
-        val lineStart = text.lastIndexOf('\n', (sel - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
+        val lineStart = text.lastIndexOf('\n', sel - 1).let { if (it < 0) 0 else it + 1 }
         val lineEndNl = text.indexOf('\n', sel)
         val lineEnd = if (lineEndNl < 0) text.length else lineEndNl
         val line = text.substring(lineStart, lineEnd)
@@ -719,11 +794,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         val p = paragraphs[index]
         val s = v.selectionStart
         val e = v.selectionEnd
-        if (s < 0 || e <= s) {
-            // no selection: bold the whole paragraph (A11 bold is selection-based,
-            // but the quick-bar bold with no selection toggles future input — simplified)
-            return
-        }
+        if (s < 0 || e <= s) return // A11 bold is selection-based.
         // if the entire selection is already bold, unbold; otherwise add bold
         val covered = p.bold.any { it.start <= s && it.start + it.length >= e }
         if (covered) {
@@ -737,7 +808,26 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         } else {
             p.bold.add(RtfStyle.NoteRange(s, e - s))
         }
-        v.retype(p)
+    }
+
+    fun saveEditorPosition(out: android.os.Bundle) {
+        val index = focusedParagraphIndex()
+        val view = findTextView(index) ?: return
+        out.putInt("paragraph", index)
+        out.putInt("cursor", view.selectionEnd)
+        out.putInt("selection", view.selectionStart)
+    }
+
+    fun restoreEditorPosition(state: android.os.Bundle) {
+        val target = state.getInt("paragraph").coerceIn(0, paragraphs.lastIndex.coerceAtLeast(0))
+        enterEdit(target, state.getInt("cursor", -1))
+        listView.setSelection(target + listView.headerViewsCount)
+        listView.post {
+            val v = findTextView(target) ?: return@post
+            val start = state.getInt("selection", -1)
+            if (editMode && start >= 0) v.setSelection(start.coerceAtMost(v.length()),
+                state.getInt("cursor").coerceIn(0, v.length()))
+        }
     }
 
     private fun focusedParagraphIndex(): Int {
@@ -757,14 +847,15 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     /** A11 insert rules: cursor at paragraph start inserts the image before; at end,
      *  after; mid-text splits the text paragraph. Consecutive images always get an
      *  empty text paragraph in between. */
-    fun insertImage(tag: org.smartiscan.notes.model.ImageTag.Parsed) {
+    fun insertImages(tags: List<org.smartiscan.notes.model.ImageTag.Parsed>) {
+        if (tags.isEmpty()) return
         syncFromViews()
         var idx = focusedParagraphIndex()
         if (idx !in paragraphs.indices) idx = paragraphs.size - 1
         if (idx < 0) idx = 0
         if (paragraphs.isEmpty()) paragraphs.add(NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
         val p = paragraphs[idx]
-        val imgPara = NoteParagraph(RtfStyle.TYPE_IMAGE, "", tag)
+
         var insertAt = idx + 1
         if (!p.isImage) {
             val v = findTextView(idx)
@@ -775,31 +866,48 @@ class DetailPanel(context: Context) : FrameLayout(context) {
                     // split text at the cursor; image goes between the halves
                     val after = p.text.substring(cursor)
                     p.text = p.text.substring(0, cursor)
-                    val trailing = NoteParagraph(p.type, after, null, mutableListOf(), p.centered)
+                    val trailing = NoteParagraph(p.type, after, centered = p.centered, checked = p.checked)
+                    for (r in p.bold.toList()) {
+                        val end = r.start + r.length
+                        if (end <= cursor) continue
+                        p.bold.remove(r)
+                        if (r.start < cursor) p.bold.add(RtfStyle.NoteRange(r.start, cursor - r.start))
+                        trailing.bold.add(RtfStyle.NoteRange(maxOf(0, r.start - cursor), end - maxOf(cursor, r.start)))
+                    }
                     paragraphs.add(idx + 1, trailing)
                     insertAt = idx + 1
                 }
                 else -> insertAt = idx + 1
             }
         }
-        paragraphs.add(insertAt, imgPara)
+        for ((offset, tag) in tags.withIndex()) {
+            removed.remove(tag.name)
+            if (offset > 0) {
+                paragraphs.add(++insertAt, NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
+                insertAt++
+            }
+            paragraphs.add(insertAt, NoteParagraph(RtfStyle.TYPE_IMAGE, "", tag))
+        }
         // ensure an empty text paragraph after the image when the neighbor is also an image or absent
         if (insertAt + 1 >= paragraphs.size || paragraphs[insertAt + 1].isImage) {
             paragraphs.add(insertAt + 1, NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
         }
-        // and before, when the preceding neighbor is an image
-        if (insertAt - 1 >= 0 && paragraphs[insertAt - 1].isImage) {
-            paragraphs.add(insertAt, NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
+        val first = insertAt - 2 * (tags.size - 1)
+        if (first == 0 || paragraphs[first - 1].isImage) {
+            paragraphs.add(first, NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
+            insertAt++
         }
         dirty = true
         adapter.notifyDataSetChanged()
         updateCount()
         listener?.onContentChanged()
+        if (editMode) refocus(insertAt + 1, 0)
     }
 
     // ------------------------------------------------------------ save chain
 
     fun syncFromViews() {
+        if (markdownPreview != null) return
         for (i in 0 until listView.childCount) {
             val row = listView.getChildAt(i) as? ParagraphRow ?: continue
             // positionForView accounts for header views and scavenged rows —
@@ -825,16 +933,23 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         return if (formattingMode == org.smartiscan.notes.NotesContract.FORMAT_MARKDOWN) {
             Pair(NoteParagraph.serializeMarkdownEdit(paragraphs), "")
         } else {
-            NoteParagraph.serialize(paragraphs)
+            val rich = NoteParagraph.serialize(paragraphs)
+            if (formattingMode == NotesContract.FORMAT_PLAIN) rich.first to "" else rich
         }
     }
 
     fun saveNow() {
         syncFromViews()
-        if (!dirty || noteId <= 0) return
+        if (!dirty || noteId <= 0 || readOnly) return
         val (detail, rtf) = serializeContent()
+        val id = noteId
+        val mode = formattingMode
+        val discarded = removed.toSet() - org.smartiscan.notes.model.ImageTag.imageNames(detail).toSet()
+        removed.clear()
+        val app = context.applicationContext
         worker.execute {
-            NotesRepository.updateNoteContent(context, noteId, detail, rtf, formattingMode)
+            NotesRepository.updateNoteContent(app, id, detail, rtf, mode)
+            for (name in discarded) org.smartiscan.notes.image.NoteImageStore.delete(app, name)
         }
         dirty = false
     }
@@ -859,15 +974,17 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     // ------------------------------------------------------------ adapter
 
     private inner class PAdapter : BaseAdapter() {
-        override fun getCount() = paragraphs.size
-        override fun getItem(position: Int) = paragraphs[position]
+        private val display get() = markdownPreview ?: paragraphs
+        override fun getCount() = display.size
+        override fun getItem(position: Int) = display[position]
         override fun getItemId(position: Int) = position.toLong()
         override fun getViewTypeCount() = 2
-        override fun getItemViewType(position: Int) = if (paragraphs[position].isImage) 1 else 0
+        override fun getItemViewType(position: Int) = if (display[position].isImage) 1 else 0
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-            val p = paragraphs[position]
+            val p = display[position]
             val row = (convertView as? ParagraphRow) ?: ParagraphRow(context)
+            row.allowToggle = !readOnly && markdownPreview == null
             row.bind(p, editMode)
             wireRow(row, position)
             return row
@@ -881,6 +998,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
             main.postDelayed(countTick, 300)
         }
         row.onEnterKey = { splitParagraph(position) }
+        row.plainMode = formattingMode == NotesContract.FORMAT_PLAIN
         row.markdownMode = formattingMode == org.smartiscan.notes.NotesContract.FORMAT_MARKDOWN
         row.onSelChanged = { _, _ -> refreshQuickBarStates() }
         row.onConvertToList = {
@@ -894,9 +1012,11 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         }
         row.onDelAtStart = { mergeWithPrevious(position) }
         row.onRequestEdit = { enterEdit(position) }
-        row.onTodoToggle = { checked ->
+        row.onTodoToggle = toggle@ { checked ->
+            if (readOnly || markdownPreview != null) return@toggle
             paragraphs[position].checked = checked
             dirty = true
+            saveNow()
             adapter.notifyDataSetChanged()
         }
         row.onImageDragTouch = { ev -> handleImageDragTouch(position, ev) }
@@ -905,7 +1025,15 @@ class DetailPanel(context: Context) : FrameLayout(context) {
             if (img != null) listener?.onRequestCropImage(position, img.name)
         }
         row.onDeleteImage = {
-            paragraphs.removeAt(position)
+            paragraphs.removeAt(position).image?.let { removed.add(it.name) }
+            val left = paragraphs.getOrNull(position - 1)
+            val right = paragraphs.getOrNull(position)
+            if (left?.type == RtfStyle.TYPE_NORMAL && right?.type == RtfStyle.TYPE_NORMAL &&
+                !left.centered && !right.centered && left.bold.isEmpty() && right.bold.isEmpty()) {
+                left.text += right.text
+                paragraphs.removeAt(position)
+            }
+            if (paragraphs.isEmpty()) paragraphs.add(NoteParagraph(RtfStyle.TYPE_NORMAL, ""))
             dirty = true
             adapter.notifyDataSetChanged()
             updateCount()
@@ -913,7 +1041,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         row.onOpenImage = {
             val names = paragraphs.mapNotNull { if (it.isImage) it.image?.name else null }
             val describes = paragraphs.mapNotNull { if (it.isImage) it.image?.describe else null }
-            val tapped = paragraphs[position].image?.name
+            val tapped = (markdownPreview ?: paragraphs)[position].image?.name
             val idx = names.indexOf(tapped).coerceAtLeast(0)
             if (names.isNotEmpty()) {
                 val intent = android.content.Intent(context, ImagePreviewActivity::class.java).apply {

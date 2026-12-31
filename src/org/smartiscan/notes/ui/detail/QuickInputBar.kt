@@ -89,6 +89,8 @@ class QuickInputBar(context: Context) : LinearLayout(context) {
     fun setFormatMode(mode: Int) {
         markdownSkin = mode == 2
         for (b in buttons) {
+            b.view.isEnabled = true
+            b.view.isSelected = false
             // markdown subset has no todo syntax (spec 7.5) — the button is RTF-only
             if (b.action == ACTION_TODO) {
                 b.view.visibility = if (markdownSkin) GONE else VISIBLE
@@ -134,6 +136,7 @@ class QuickInputBar(context: Context) : LinearLayout(context) {
         // amber/green strip comes from the per-button ninepatch selectors.
         background = null
         for (b in buttons) {
+            b.view.background = Theme.drawable(context, if (markdownSkin) b.bgKey else b.iconKey)
             if (markdownSkin) {
                 // MD: gravity 17 (CENTER), no extra bottom padding (setMarkDownBackground)
                 b.view.text = b.glyph
@@ -152,9 +155,6 @@ class QuickInputBar(context: Context) : LinearLayout(context) {
             }
             b.view.typeface = Typeface.DEFAULT
             b.view.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null)
-            // RTF buttons take the richtext_btn_selector_* equivalents (icon inside
-            // the stateful ninepatch); markdown buttons take the markdown_btn_selector_* strip.
-            b.view.background = Theme.drawable(context, if (markdownSkin) b.bgKey else b.iconKey)
         }
     }
 }

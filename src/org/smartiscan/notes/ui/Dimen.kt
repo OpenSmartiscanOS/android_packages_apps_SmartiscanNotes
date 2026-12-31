@@ -10,7 +10,7 @@ package org.smartiscan.notes.ui
 
 object Dimen {
     // action bar (phone_main_actionbar_layout): 40dp bar + shadow strip, content starts at 47dp
-    const val ACTIONBAR_HEIGHT = 100f
+    const val ACTIONBAR_HEIGHT = 115f
     const val CONTENT_MARGIN_TOP = 117.5f
     const val ACTIONBAR_SHADOW_HEIGHT = 5f
     const val ACTIONBAR_SIDE_PADDING = 15f

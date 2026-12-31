@@ -57,10 +57,7 @@ object DetailText {
         for (m in matcher) {
             val start = m.range.first
             val end = m.range.last + 1
-            val tag = m.value
-            val dStart = tag.indexOf(ImageTag.PREFIX_DESCRIBE) + ImageTag.PREFIX_DESCRIBE.length
-            val dEnd = tag.indexOf(ImageTag.PREFIX_NAME) - 1
-            val des = if (dEnd > dStart) tag.substring(dStart, dEnd) + " " else ""
+            val des = ImageTag.parse(m.value)?.describe.orEmpty()
             if (containsIgnoreCase(des, search)) return true
             if (i < start && containsIgnoreCase(detail.substring(i, start), search)) return true
             i = end
@@ -70,10 +67,10 @@ object DetailText {
 
     /** search selection shared by folder search and the global-search call (A11 createSearchSelection). */
     fun createSearchSelection(): String =
-        "(detail like ? COLLATE NOCASE OR call_search_number like ? COLLATE NOCASE OR call_search_name like ? COLLATE NOCASE )"
+        "(detail like ? COLLATE NOCASE OR call_search_number like ? COLLATE NOCASE OR call_search_name like ? COLLATE NOCASE OR detail like ? COLLATE NOCASE )"
 
     fun searchArgs(key: String): Array<String> {
         val k = "%$key%"
-        return arrayOf(k, k, k)
+        return arrayOf(k, k, k, "%${ImageTag.encodeHtml(key)}%")
     }
 }

@@ -58,7 +58,7 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
         }
         deleteButton = TextView(context).apply {
             // A11 button_text_size 13.5sp
-            textSize = 13.5f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 33.75f))
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER_VERTICAL
             text = "删除"
@@ -89,16 +89,17 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
         card = RelativeLayout(context)
         // time row
         val timeRow = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
             orientation = LinearLayout.HORIZONTAL
             id = generateViewId()
         }
         agoView = TextView(context).apply {
-            textSize = 12f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, Dimen.ITEM_TIME_TEXT_SIZE))
             setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
             setSingleLine()
         }
         timeView = TextView(context).apply {
-            textSize = 12f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, Dimen.ITEM_TIME_TEXT_SIZE))
             setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
             setSingleLine()
         }
@@ -112,7 +113,7 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
         })
 
         titleView = TextView(context).apply {
-            textSize = 16.5f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, Dimen.ITEM_SUMMARY_TEXT_SIZE))
             setTextColor(Color.rgb(0x6e, 0x48, 0x2f))
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.END
@@ -123,6 +124,7 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT
         ).apply {
             topMargin = Design.px(context, Dimen.ITEM_SUMMARY_MARGIN_TOP)
+            marginEnd = Design.px(context, 99f)
         })
 
         starView = ImageCheckbox(context)
@@ -158,7 +160,13 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
     }
 
     fun applyTheme() {
+        for (view in listOf(card, clip, deleteButton, binOpsLayout)) view.setPadding(0, 0, 0, 0)
+        starView.setImageDrawable(Theme.drawable(context, "app.notes.list.star"))
+        binOpsLayout.background = Theme.drawable(context, "app.notes.list.slider_restore")
+        if (inBin) buildBinOps()
         card.background = Theme.drawable(context, "app.notes.list.item_bg")
+        card.setPadding(0, 0, 0, 0)
+        card.minimumHeight = Design.px(context, 188f)
         clip.background = Theme.drawable(context, "app.notes.list.clip")
         imageIndicator.setImageDrawable(Theme.drawable(context, "app.notes.list.image_icon"))
         deleteButton.background = Theme.drawable(context, "app.notes.list.slider_delete")
@@ -167,6 +175,10 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
     private var inBin = false
 
     fun bind(note: NotesRepository.NoteEntry, inRecycleBin: Boolean) {
+        if (note.id != noteId) {
+            scrollHandle.scrollX = 0
+            setUnderlayVisible(false)
+        }
         inBin = inRecycleBin
         noteId = note.id
         starred = note.favorite
@@ -196,7 +208,7 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
 
     private fun buildBinOps() {
         val restore = ImageView(context).apply {
-            setImageDrawable(Theme.drawable(context, "app.notes.list.slider_ic_restore"))
+            setImageDrawable(org.smartiscan.notes.ui.NotesActionBar.iconOrFallback(context, "app.notes.list.slider_ic_restore", "↺"))
             val p = Design.px(context, Dimen.SLIDER_RESTORE_PADDING)
             setPadding(0, 0, p, 0)
             setOnClickListener { onRestoreClick?.invoke(noteId) }
@@ -205,7 +217,7 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
             setImageDrawable(Theme.drawable(context, "app.notes.list.slider_sep"))
         }
         val del = ImageView(context).apply {
-            setImageDrawable(Theme.drawable(context, "app.notes.list.slider_ic_complete"))
+            setImageDrawable(org.smartiscan.notes.ui.NotesActionBar.iconOrFallback(context, "app.notes.list.slider_ic_complete", "×"))
             val p = Design.px(context, Dimen.SLIDER_RESTORE_PADDING)
             setPadding(p, 0, 0, 0)
             setOnClickListener { onDeleteClick?.invoke(noteId) }
@@ -257,13 +269,7 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
             val d = Theme.drawable(context, "app.notes.list.slider_restore")
             return if (d != null && d.intrinsicWidth > 0) (d.intrinsicWidth * 0.7f).toInt() else Design.px(context, 200f)
         }
-        val density = context.resources.displayMetrics.density
-        val paint = android.text.TextPaint().apply {
-            textSize = android.util.TypedValue.applyDimension(
-                android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f, context.resources.displayMetrics)
-        }
-        val tw = android.text.Layout.getDesiredWidth("删除", 0, 2, paint)
-        return (density * 68.0f + tw.toInt()).toInt()
+        return Design.px(context, 236f) // A11 resting distance measured at w1080
     }
 
     /** A11 changePaperclipState: clip_up while the underlay is open. */

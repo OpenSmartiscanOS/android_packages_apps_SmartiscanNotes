@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import org.smartiscan.notes.NotesContract
 
 /**
- * notes_info.db. Version 1 of the Smartiscan schema (A11 was v30 with sync residue).
+ * notes_info.db. Version 2 of the Smartiscan schema (A11 was v30 with sync residue).
  * Preset folders 1..4 are inserted on creation and the folder sequence is then
  * moved past [NotesContract.FOLDER_USER_BASE] so user folders start at 100, like A11.
  */
@@ -27,6 +27,7 @@ class NotesDbHelper private constructor(context: Context) :
             "CREATE TABLE notes_file(" +
                 " _id INTEGER PRIMARY KEY AUTOINCREMENT," +
                 " modify_time LONG," +
+                " secure INTEGER NOT NULL DEFAULT 0," +
                 " favorite INTEGER DEFAULT 0," +
                 " call_timestamp INTEGER DEFAULT 0," +
                 " call_search_number TEXT," +
@@ -82,12 +83,12 @@ class NotesDbHelper private constructor(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Version 1: no migration path yet.
+        if (oldVersion < 2) db.execSQL("ALTER TABLE notes_file ADD COLUMN secure INTEGER NOT NULL DEFAULT 0")
     }
 
     companion object {
         private const val DB_NAME = "notes_info.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
 
         @Volatile
         private var instance: NotesDbHelper? = null

@@ -109,6 +109,9 @@ class NotesProvider : ContentProvider() {
     ): Cursor? {
         val db = helper.writableDatabase
         val match = matcher.match(uri)
+        // Secure notes remain in the owner's unlocked list. No external index or
+        // in-app search may enumerate them, including the raw no-pos route used by Search.
+        val external = android.os.Binder.getCallingUid() != android.os.Process.myUid()
         val cursor = when (match) {
             NOTES, NOTES_ID -> {
                 // qualify _id with the table so the join doesn't make it ambiguous, exactly like A11
@@ -120,12 +123,14 @@ class NotesProvider : ContentProvider() {
                     setTables(JOIN)
                     setProjectionMap(joinProjectionMap())
                 }
-                if (match == NOTES_ID) qb.appendWhere("notes_file._id = " + uri.lastPathSegment)
+                if (external) qb.appendWhere("notes_file.secure = 0")
+                if (match == NOTES_ID) qb.appendWhereStandalone("notes_file._id = " + uri.lastPathSegment)
                 qb.query(db, projection?.copyOf() ?: NF.FULL_PROJECTION, sel, selectionArgs, null, null, sortOrder)
             }
             NOTES_NO_POS, NOTES_NO_POS_ID -> {
                 val qb = android.database.sqlite.SQLiteQueryBuilder().apply { setTables("notes_file") }
-                if (match == NOTES_NO_POS_ID) qb.appendWhere("_id = " + uri.lastPathSegment)
+                if (external) qb.appendWhere("secure = 0")
+                if (match == NOTES_NO_POS_ID) qb.appendWhereStandalone("_id = " + uri.lastPathSegment)
                 qb.query(db, projection?.copyOf(), selection, selectionArgs, null, null, sortOrder)
             }
             POS, POS_ID -> {
@@ -134,17 +139,19 @@ class NotesProvider : ContentProvider() {
                     // the joined variant hides orphaned pos rows and notes_pos._id drifts out of
                     // lockstep with notes_file._id once rows are deleted/reinserted.
                     val qbr = android.database.sqlite.SQLiteQueryBuilder().apply { setTables("notes_pos") }
-                    qbr.appendWhere("notesId = " + uri.lastPathSegment)
+                    if (external) qbr.appendWhere("notesId IN (SELECT _id FROM notes_file WHERE secure = 0)")
+                    qbr.appendWhereStandalone("notesId = " + uri.lastPathSegment)
                     qbr.query(db, projection?.copyOf(), selection, selectionArgs, null, null, sortOrder)
                 } else {
                     val qb = android.database.sqlite.SQLiteQueryBuilder().apply {
                         setTables(JOIN)
                         setProjectionMap(joinProjectionMap())
                     }
+                    if (external) qb.appendWhere("notes_file.secure = 0")
                     qb.query(
                         db,
                         projection?.copyOf()
-                            ?: arrayOf("notes_file._id AS _id", NP.NOTES_ID, NP.POS, NF.DELETED, NF.DELETED_TIME),
+                            ?: arrayOf("_id", NP.NOTES_ID, NP.POS, NF.DELETED, NF.DELETED_TIME),
                         selection, selectionArgs, null, null, sortOrder
                     )
                 }
@@ -180,6 +187,7 @@ class NotesProvider : ContentProvider() {
         val key = selectionArgs?.firstOrNull()?.let {
             if (it.length >= 2 && it.startsWith("%") && it.endsWith("%")) it.substring(1, it.length - 1) else it
         } ?: return result
+        qb.appendWhere("notes_file.secure = 0")
         val inner = qb.query(db, proj, selection, selectionArgs, null, null, sortOrder)
         inner.use { c ->
             val detailIdx = c.getColumnIndex(NF.DETAIL)
@@ -459,6 +467,9 @@ class NotesProvider : ContentProvider() {
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        val permission = if (method == NotesContract.CALL_COPY_AND_CHANGE_IMAGE_NAME)
+            "org.smartiscan.permission.WRITE_NOTES" else "org.smartiscan.permission.READ_NOTES"
+        requireNotNull(context).enforceCallingOrSelfPermission(permission, "Notes provider")
         val out = Bundle()
         when (method) {
             NotesContract.CALL_IS_EDIT_STATUS ->

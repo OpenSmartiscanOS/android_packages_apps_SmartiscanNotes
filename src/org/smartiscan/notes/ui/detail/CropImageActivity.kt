@@ -38,13 +38,26 @@ class CropImageActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val name = intent.getStringExtra(EXTRA_NAME)
-        val file = name?.let { File(NoteImageStore.attachDir(this), it) }
+        val file = name?.let { NoteImageStore.fileFor(this, it) }
         if (file == null || !file.exists()) {
             setResult(RESULT_CANCELED)
             finish()
             return
         }
-        val bmp = BitmapFactory.decodeFile(file.absolutePath)
+        io.execute {
+            val bmp = BitmapFactory.decodeFile(file.absolutePath)
+            runOnUiThread { if (!isFinishing && !isDestroyed) showImage(file, bmp) }
+        }
+    }
+
+    private val io = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    override fun onDestroy() {
+        io.shutdown()
+        super.onDestroy()
+    }
+
+    private fun showImage(file: File, bmp: Bitmap?) {
         if (bmp == null) {
             setResult(RESULT_CANCELED)
             finish()
@@ -59,7 +72,7 @@ class CropImageActivity : Activity() {
         val bar = FrameLayout(this)
         val cancel = TextView(this).apply {
             text = "取消"
-            textSize = 16f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, org.smartiscan.ui.Design.textPx(this@CropImageActivity, 40f))
             setTextColor(Color.WHITE)
             gravity = android.view.Gravity.CENTER
             setOnClickListener {
@@ -69,36 +82,50 @@ class CropImageActivity : Activity() {
         }
         val confirm = TextView(this).apply {
             text = "确定"
-            textSize = 16f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, org.smartiscan.ui.Design.textPx(this@CropImageActivity, 40f))
             setTextColor(Color.rgb(0xd8, 0x8e, 0x4f))
             gravity = android.view.Gravity.CENTER
             setOnClickListener {
-                val out = cropView.crop()
-                if (out != null) {
+                val out = cropView.crop() ?: return@setOnClickListener
+                isEnabled = false
+                cancel.isEnabled = false
+                io.execute {
                     val ok = writeBack(file, out)
-                    if (ok) {
-                        setResult(RESULT_OK, android.content.Intent()
+                    runOnUiThread {
+                        if (ok) setResult(RESULT_OK, android.content.Intent()
                             .putExtra(RESULT_W, out.width)
                             .putExtra(RESULT_H, out.height))
-                    } else setResult(RESULT_CANCELED)
-                } else setResult(RESULT_CANCELED)
-                finish()
+                        else setResult(RESULT_CANCELED)
+                        finish()
+                    }
+                }
             }
         }
-        val barH = (resources.displayMetrics.density * 56).toInt()
-        val bw = (resources.displayMetrics.density * 96).toInt()
+        val barH = org.smartiscan.ui.Design.px(this, 140f)
+        val bw = org.smartiscan.ui.Design.px(this, 240f)
         bar.addView(cancel, FrameLayout.LayoutParams(bw, barH, android.view.Gravity.START or android.view.Gravity.TOP))
         bar.addView(confirm, FrameLayout.LayoutParams(bw, barH, android.view.Gravity.END or android.view.Gravity.TOP))
         root.addView(bar, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, barH, android.view.Gravity.BOTTOM))
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            val lp = bar.layoutParams as FrameLayout.LayoutParams
+            lp.bottomMargin = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+            bar.layoutParams = lp
+            insets
+        }
         setContentView(root)
     }
 
     private fun writeBack(file: File, bmp: Bitmap): Boolean {
         return try {
             val fmt = if (file.extension.equals("png", true)) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-            FileOutputStream(file).use { out -> bmp.compress(fmt, 92, out) }
-            true
+            val tmp = File.createTempFile("crop", ".tmp", file.parentFile)
+            try {
+                FileOutputStream(tmp).use { out -> bmp.compress(fmt, 92, out) } &&
+                    tmp.length() in 1L until 5L * 1024 * 1024 && tmp.renameTo(file)
+            } finally {
+                tmp.delete()
+            }
         } catch (e: Exception) {
             false
         }
@@ -170,16 +197,18 @@ class CropImageActivity : Activity() {
                     val dy = ev.y - lastY
                     lastX = ev.x
                     lastY = ev.y
+                    val minW = minOf(org.smartiscan.ui.Design.pxF(context, 40f), imgRect.width() * .5f)
+                    val minH = minOf(org.smartiscan.ui.Design.pxF(context, 40f), imgRect.height() * .5f)
                     when (mode) {
                         1 -> {
                             val nx = dx.coerceIn(imgRect.left - crop.left, imgRect.right - crop.right)
                             val ny = dy.coerceIn(imgRect.top - crop.top, imgRect.bottom - crop.bottom)
                             crop.offset(nx, ny)
                         }
-                        2 -> { crop.left = (crop.left + dx).coerceIn(imgRect.left, crop.right - 40); crop.top = (crop.top + dy).coerceIn(imgRect.top, crop.bottom - 40) }
-                        3 -> { crop.right = (crop.right + dx).coerceIn(crop.left + 40, imgRect.right); crop.top = (crop.top + dy).coerceIn(imgRect.top, crop.bottom - 40) }
-                        4 -> { crop.left = (crop.left + dx).coerceIn(imgRect.left, crop.right - 40); crop.bottom = (crop.bottom + dy).coerceIn(crop.top + 40, imgRect.bottom) }
-                        5 -> { crop.right = (crop.right + dx).coerceIn(crop.left + 40, imgRect.right); crop.bottom = (crop.bottom + dy).coerceIn(crop.top + 40, imgRect.bottom) }
+                        2 -> { crop.left = (crop.left + dx).coerceIn(imgRect.left, crop.right - minW); crop.top = (crop.top + dy).coerceIn(imgRect.top, crop.bottom - minH) }
+                        3 -> { crop.right = (crop.right + dx).coerceIn(crop.left + minW, imgRect.right); crop.top = (crop.top + dy).coerceIn(imgRect.top, crop.bottom - minH) }
+                        4 -> { crop.left = (crop.left + dx).coerceIn(imgRect.left, crop.right - minW); crop.bottom = (crop.bottom + dy).coerceIn(crop.top + minH, imgRect.bottom) }
+                        5 -> { crop.right = (crop.right + dx).coerceIn(crop.left + minW, imgRect.right); crop.bottom = (crop.bottom + dy).coerceIn(crop.top + minH, imgRect.bottom) }
                     }
                     invalidate()
                     return true

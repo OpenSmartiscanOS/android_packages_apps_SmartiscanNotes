@@ -58,7 +58,7 @@ class NotesListView @JvmOverloads constructor(
     private fun snapWidth(v: NoteCardView?): Int = v?.revealWidth() ?: Design.px(context, 235f)
 
     // A11 list_item_delete_edge_extra=30 is a raw-px integer (not dp)
-    private fun maxWidth(v: NoteCardView?): Int = snapWidth(v) + 30
+    private fun maxWidth(v: NoteCardView?): Int = snapWidth(v) + Design.px(context, Dimen.SLIDER_EDGE_EXTRA)
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
@@ -88,7 +88,7 @@ class NotesListView @JvmOverloads constructor(
                     removeCallbacks(longPressCheck) // real movement — no long-press drag
                     downPosition = -1
                 }
-                if (!swiping && dx > touchSlop && abs(dx) > abs(dy) * 1.5f) {
+                if (!swiping && swipeView != null && (dx > touchSlop || (swipeView === openView && dx < -touchSlop)) && abs(dx) > abs(dy) * 1.5f) {
                     swiping = true
                     horizontal = true
                 }
@@ -100,13 +100,6 @@ class NotesListView @JvmOverloads constructor(
             }
         }
         return super.onInterceptTouchEvent(ev)
-    }
-
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        val a = ev.actionMasked
-        if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE || a == MotionEvent.ACTION_UP) {
-        }
-        return super.dispatchTouchEvent(ev)
     }
 
     private fun itemAt(x: Float, y: Float): NoteCardView? {
@@ -209,6 +202,8 @@ class NotesListView @JvmOverloads constructor(
             }
         }
     }
+
+    fun hasOpenCard() = openView != null
 
     fun closeOpen() {
         openView?.let { v ->

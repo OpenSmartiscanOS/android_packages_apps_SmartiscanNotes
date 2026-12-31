@@ -56,7 +56,10 @@ object NoteFactory {
     /** hard limits from A11 Constants: 30000 chars / 3000 lines; overflow is cut. */
     fun limitText(text: String): String {
         var t = text
-        if (t.length > NotesContract.MAX_LEN) t = t.substring(0, NotesContract.MAX_LEN)
+        if (t.length > NotesContract.MAX_LEN) {
+            val limit = NotesContract.MAX_LEN
+            t = t.take(if (t[limit - 1].isHighSurrogate()) limit - 1 else limit)
+        }
         var lines = 1
         var idx = 0
         while (true) {
@@ -74,7 +77,7 @@ object NoteFactory {
     fun mimeTypeOf(context: Context, uri: Uri): String? {
         val scheme = uri.scheme ?: return null
         return when (scheme) {
-            "content" -> context.contentResolver.getType(uri)
+            "content" -> runCatching { context.contentResolver.getType(uri) }.getOrNull()
             "file" -> {
                 val ext = MimeTypeMap.getFileExtensionFromUrl(uri.encodedPath)?.lowercase()
                 if (ext.isNullOrEmpty()) null else MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)

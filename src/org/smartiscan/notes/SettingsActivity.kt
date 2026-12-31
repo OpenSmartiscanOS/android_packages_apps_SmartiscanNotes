@@ -2,45 +2,80 @@
  * Copyright (C) 2026 The Smartiscan Project
  * SPDX-License-Identifier: Apache-2.0
  *
- * Settings (A11 notes_settings_activity.xml): paper-grain scroll page behind a
- * title bar. Sections:
- *   排版模式 — 纯文本 / 富文本 / Markdown single-choice (default format for new notes)
- *   法律信息 — local privacy/licensing entries (cloud sync row intentionally absent:
- *              no sync service, per spec deviation)
- * Uses org.smartiscan.ui ListItemCheck/ListItemText widgets and the shared TitleBar.
+ * Settings (A11 NotesSettingActivity + notes_settings_activity.xml):
+ * white status bar (dark icons) + white TitleBar (centered "设置", right-side
+ * dark checkmark standard_icon_complete, no left arrow) over the light-grey
+ * tiled background (note_setting_bg). Sections:
+ *   默认排版模式 — 无 / 富文本模式 / Markdown 模式 single-choice
+ *   法律信息 — 便签用户协议 / 便签隐私政策 (cloud sync button intentionally omitted)
  */
 package org.smartiscan.notes
 
 import android.app.Activity
+import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import org.smartiscan.notes.data.NotesPrefs
 import org.smartiscan.notes.ui.Theme
+import org.smartiscan.sdk.theme.ThemeInfo
+import org.smartiscan.sdk.theme.ThemeManager
 import org.smartiscan.ui.Design
+import org.smartiscan.ui.Fonts
+import org.smartiscan.ui.PageBackground
+import org.smartiscan.ui.widget.ListItem
 import org.smartiscan.ui.widget.ListItemCheck
 import org.smartiscan.ui.widget.ListItemText
 import org.smartiscan.ui.widget.TitleBar
 
 class SettingsActivity : Activity() {
 
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var scroll: ScrollView
+    private lateinit var column: LinearLayout
     private lateinit var itemPlain: ListItemCheck
     private lateinit var itemRtf: ListItemCheck
     private lateinit var itemMarkdown: ListItemCheck
 
+    private val themeListener = ThemeManager.ThemeListener { _: ThemeInfo ->
+        main.post { applyPageBackground() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = android.widget.FrameLayout(this)
-        val scroll = ScrollView(this).apply {
-            background = Theme.tiled(this@SettingsActivity, "app.notes.settings.bg")
-                ?: Theme.tiled(this@SettingsActivity, "app.notes.bg.page")
-            isFillViewport = true
-        }
-        val column = LinearLayout(this).apply {
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT
+        ) { finish() }
+
+        // A11 NotesSettingActivity.changeTitleBar(true): white status bar + dark status icons.
+
+        val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            // A11 setting_item_content_top 61.3dp — clears the overlaid title bar
-            setPadding(0, Design.px(this@SettingsActivity, 153f), 0, 0)
+            fitsSystemWindows = false
+        }
+        val statusBarSpacer = View(this).apply {
+            setBackgroundColor(Color.WHITE)
+        }
+        outer.addView(statusBarSpacer, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0
+        ))
+
+        val contentFrame = FrameLayout(this)
+        scroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_ALWAYS
+        }
+        column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, Design.px(this@SettingsActivity, 120f), 0, Design.px(this@SettingsActivity, 40f))
         }
 
         // ---- format mode section
@@ -48,9 +83,9 @@ class SettingsActivity : Activity() {
         itemPlain = checkItem(getString(R.string.no_text_format_txt))
         itemRtf = checkItem(getString(R.string.rich_text_format_txt))
         itemMarkdown = checkItem(getString(R.string.markdown_format_txt))
-        itemPlain.groupPosition = org.smartiscan.ui.widget.ListItem.GroupPosition.TOP
-        itemRtf.groupPosition = org.smartiscan.ui.widget.ListItem.GroupPosition.MIDDLE
-        itemMarkdown.groupPosition = org.smartiscan.ui.widget.ListItem.GroupPosition.BOTTOM
+        itemPlain.groupPosition = ListItem.GroupPosition.TOP
+        itemRtf.groupPosition = ListItem.GroupPosition.MIDDLE
+        itemMarkdown.groupPosition = ListItem.GroupPosition.BOTTOM
         column.addView(itemPlain)
         column.addView(itemRtf)
         column.addView(itemMarkdown)
@@ -59,33 +94,61 @@ class SettingsActivity : Activity() {
         column.addView(sectionLabel(getString(R.string.low_info)))
         val agreement = ListItemText(this).apply {
             title = getString(R.string.user_agreement)
-            setOnClickListener { showLegal(getString(R.string.user_agreement), PRIVACY_TEXT) }
+            setOnClickListener { showLegal(getString(R.string.user_agreement), LICENSE_TEXT) }
         }
         val privacy = ListItemText(this).apply {
             title = getString(R.string.privacy_policy)
-            setOnClickListener { showLegal(getString(R.string.privacy_policy), LICENSE_TEXT) }
+            setOnClickListener { showLegal(getString(R.string.privacy_policy), PRIVACY_TEXT) }
         }
-        agreement.groupPosition = org.smartiscan.ui.widget.ListItem.GroupPosition.TOP
-        privacy.groupPosition = org.smartiscan.ui.widget.ListItem.GroupPosition.BOTTOM
+        agreement.groupPosition = ListItem.GroupPosition.TOP
+        privacy.groupPosition = ListItem.GroupPosition.BOTTOM
         column.addView(agreement)
         column.addView(privacy)
 
         scroll.addView(column)
-        root.addView(scroll)
+        contentFrame.addView(scroll, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
 
-        // title bar overlay
+        // A11 NotesSettingActivity: centered "设置" + right checkmark only (no left back icon)
         val titleBar = TitleBar(this).apply {
             setTitle(R.string.settings_title)
-            val back = addLeftIcon("widget.titlebar.back")
-            back.setOnClickListener { finish() }
-            // A11 NotesSettingActivity: framework standard_icon_complete (dark check on the white bar)
+            setBackgroundColor(Color.WHITE)
             addRightIcon("widget.titlebar.complete").setOnClickListener { finish() }
         }
-        root.addView(titleBar)
-        setContentView(root)
+        contentFrame.addView(titleBar, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ))
 
-        org.smartiscan.notes.ui.StatusBarStrip.install(this)
-        // restore current selection; tapping one unchecks the others
+        outer.addView(contentFrame, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        outer.setOnApplyWindowInsetsListener { _, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars())
+            val lp = statusBarSpacer.layoutParams
+            if (lp.height != bars.top) {
+                lp.height = bars.top
+                statusBarSpacer.layoutParams = lp
+            }
+            column.setPadding(
+                Design.px(this, 30f),
+                Design.px(this@SettingsActivity, 120f),
+                Design.px(this, 30f),
+                bars.bottom + Design.px(this@SettingsActivity, 40f)
+            )
+            insets
+        }
+        setContentView(outer)
+        window.insetsController?.setSystemBarsAppearance(
+            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
+            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+        )
+
+        applyPageBackground()
+        ThemeManager.from(this).addListener(mainExecutor, themeListener)
+
         val current = NotesPrefs.defaultTextFormat(this)
         applySelection(current)
         val listener = { mode: Int ->
@@ -97,6 +160,17 @@ class SettingsActivity : Activity() {
         itemMarkdown.setOnClickListener { listener(2) }
     }
 
+    override fun onDestroy() {
+        ThemeManager.from(this).removeListener(themeListener)
+        super.onDestroy()
+    }
+
+    private fun applyPageBackground() {
+        scroll.setPadding(0, 0, 0, 0)
+        scroll.background = Theme.tiled(this, "app.notes.settings.bg")
+            ?: PageBackground.create(this)
+    }
+
     private fun applySelection(mode: Int) {
         itemPlain.isChecked = mode == 0
         itemRtf.isChecked = mode == 1
@@ -106,11 +180,12 @@ class SettingsActivity : Activity() {
     private fun sectionLabel(text: String): TextView {
         return TextView(this).apply {
             this.text = text
-            textSize = 13f
-            setTextColor(0xffb9a691.toInt())
-            val l = Design.px(this@SettingsActivity, 40f)
-            val t = Design.px(this@SettingsActivity, 45f)
-            setPadding(l, t, l, Design.px(this@SettingsActivity, 15f))
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, Design.textPx(this@SettingsActivity, 32.5f))
+            typeface = Fonts.typeface(this@SettingsActivity, Fonts.WEIGHT_REGULAR)
+            setTextColor(0xFF787878.toInt())
+            val l = Design.px(this@SettingsActivity, 45f)
+            val t = Design.px(this@SettingsActivity, 48f)
+            setPadding(l, t, l, Design.px(this@SettingsActivity, 16f))
         }
     }
 

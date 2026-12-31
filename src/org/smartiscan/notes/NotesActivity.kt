@@ -20,7 +20,6 @@ import android.view.View
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import java.util.concurrent.Executors
 import org.smartiscan.notes.data.NotesPrefs
 import org.smartiscan.notes.data.NotesRepository
 import org.smartiscan.notes.ui.Dimen
@@ -35,10 +34,14 @@ import org.smartiscan.ui.Design
 import org.smartiscan.ui.app.AlertDialog
 import org.smartiscan.ui.widget.TextField
 
-class NotesActivity : Activity() {
+open class NotesActivity : Activity() {
+    protected open val secureEntry = false
+    private var creating = false
+    private var inTrash = false
+    private var themeGeneration = -1L
 
     private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = NotesRepository.worker
 
     private lateinit var root: LinearLayout
     private lateinit var actionBar: NotesActionBar
@@ -58,6 +61,7 @@ class NotesActivity : Activity() {
     companion object {
         const val REQ_CROP_IMAGE = 4101
         const val REQ_SELECT_IMAGE = 31
+        const val REQ_CAMERA = 32
         const val STATE_INIT = 1
         const val STATE_LIST = 2
         const val STATE_DETAIL = 3
@@ -97,14 +101,36 @@ class NotesActivity : Activity() {
         wireListPanel()
         applyTheme()
 
+        if (secureEntry) {
+            actionBar.enterState(3, false)
+            listPanel.visibility = View.GONE
+            folderTitle = getString(R.string.folder_all)
+            createNote()
+            return
+        }
         folderId = NotesPrefs.currentFolderId(this)
         folderTitle = NotesPrefs.currentFolderTitle(this) ?: getString(R.string.folder_all)
-        enterList()
-        parseIntent(intent)
+        val previousNote = savedInstanceState?.getLong("openNote", -1L) ?: -1L
+        if (previousNote > 0 && savedInstanceState != null) {
+            openNote(previousNote, savedInstanceState.getBoolean("editing"), savedInstanceState)
+        } else parseIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        if (!secureEntry && openNoteId > 0) {
+            detailPanel?.saveNow()
+            outState.putLong("openNote", openNoteId)
+            outState.putBoolean("editing", state == STATE_EDIT)
+            detailPanel?.saveEditorPosition(outState)
+        }
+        super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (secureEntry) return
+        setIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN && !intent.hasExtra(NotesContract.EXTRA_ACTION_NAME)) return
         parseIntent(intent)
     }
 
@@ -119,16 +145,40 @@ class NotesActivity : Activity() {
             cropPosition = -1
             return
         }
-        if (requestCode == REQ_SELECT_IMAGE && resultCode == RESULT_OK && data != null) {
-            val uriStr = data.getStringExtra(SelectImageActivity.EXTRA_RESULT_URI) ?: return
-            worker.execute {
-                val result = org.smartiscan.notes.image.NoteImageStore.importFromUri(
-                    this, android.net.Uri.parse(uriStr))
-                if (result != null) {
-                    val tag = org.smartiscan.notes.model.ImageTag.Parsed(
-                        width = result.width, height = result.height,
-                        describe = "", name = result.name, tag = "")
-                    main.post { detailPanel?.insertImage(tag) }
+        if (requestCode == REQ_CAMERA) {
+            val uri = pendingCapture ?: return
+            pendingCapture = null
+            if (resultCode == RESULT_OK) importImages(listOf(uri), uri)
+            else discardCapture(uri)
+        } else if (requestCode == REQ_SELECT_IMAGE && resultCode == RESULT_OK) {
+            val uris = data?.getStringArrayListExtra(SelectImageActivity.EXTRA_RESULT_URI) ?: return
+            importImages(uris.map(android.net.Uri::parse))
+        }
+    }
+
+    private var pendingCapture: android.net.Uri? = null
+
+    private fun discardCapture(uri: android.net.Uri?) {
+        if (uri != null) worker.execute { runCatching { contentResolver.delete(uri, null, null) } }
+    }
+
+    private fun importImages(uris: List<android.net.Uri>, temporary: android.net.Uri? = null) {
+        val panel = detailPanel ?: run { discardCapture(temporary); return }
+        val remaining = NotesContract.MAX_IMAGE_COUNT - panel.paragraphs.count { it.isImage }
+        if (uris.size > remaining) { discardCapture(temporary); TipToastPending("最多可插入 100 张图片"); return }
+        worker.execute {
+            val tags = uris.mapNotNull { uri ->
+                org.smartiscan.notes.image.NoteImageStore.importFromUri(this, uri)?.let {
+                    org.smartiscan.notes.model.ImageTag.Parsed(it.width, it.height, "", it.name, "")
+                }
+            }
+            discardCapture(temporary)
+            main.post {
+                if (panel === detailPanel && !isDestroyed && !isFinishing) {
+                    panel.insertImages(tags)
+                    if (tags.size != uris.size) TipToastPending("部分图片无法读取")
+                } else worker.execute {
+                    for (tag in tags) org.smartiscan.notes.image.NoteImageStore.delete(this, tag.name)
                 }
             }
         }
@@ -136,10 +186,21 @@ class NotesActivity : Activity() {
 
     private fun parseIntent(intent: Intent?) {
         intent ?: return
+        val shortcut = intent.getStringExtra(NotesContract.EXTRA_ACTION_NAME)
         val noteId = intent.getLongExtra(NotesContract.EXTRA_NOTES_ID, -1L)
         when {
             noteId > 0 -> openNote(noteId, edit = intent.getBooleanExtra(CreateNotesActivity.EXTRA_OPEN_IN_EDIT, false))
-            intent.action == "org.smartiscan.action.SEARCH" -> enterList()
+            shortcut == NotesContract.ACTION_CREATE_NOTE_SHORTCUT -> createNote()
+            shortcut == NotesContract.ACTION_SHOW_RECENT_NOTE -> worker.execute {
+                val recent = NotesRepository.queryMostRecentNoteId(this)
+                main.post { if (recent > 0) openNote(recent, false) else enterList() }
+            }
+            intent.action == NotesContract.ACTION_SEARCH || shortcut == NotesContract.ACTION_SEARCH_NOTE -> {
+                enterList()
+                enterSearchMode()
+                (searchBar as? org.smartiscan.notes.ui.search.SearchBar)?.setQuery(
+                    intent.getStringExtra(NotesContract.EXTRA_SEARCH_KEY).orEmpty())
+            }
             else -> enterList()
         }
     }
@@ -159,7 +220,7 @@ class NotesActivity : Activity() {
                 createNote()
             }
             override fun onDeleteClick() {
-                if (state == STATE_DETAIL || state == STATE_EDIT) {
+                if (!secureEntry && state == STATE_DETAIL && !inTrash) {
                     val id = openNoteId
                     worker.execute {
                         NotesRepository.moveNoteToTrash(this@NotesActivity, id)
@@ -167,18 +228,31 @@ class NotesActivity : Activity() {
                     }
                 }
             }
-            override fun onRestoreClick() {}
+            override fun onRestoreClick() {
+                if (!inTrash) return
+                val id = openNoteId
+                worker.execute { NotesRepository.restoreNoteFromTrash(this@NotesActivity, id) }
+                leaveDetail()
+            }
             override fun onShareClick() {
                 showShareMenu()
             }
             override fun onBoomClick(anchor: View) {
                 TipToastPending("大爆炸暂不可用")
             }
-            override fun onDoneClick() { detailPanel?.exitEdit() }
+            override fun onDoneClick() {
+                if (secureEntry) finish() else detailPanel?.exitEdit()
+            }
             override fun onInsertImageClick() {
+                if (secureEntry) return
                 if (state == STATE_DETAIL || state == STATE_EDIT) {
-                    startActivityForResult(
-                        Intent(this@NotesActivity, SelectImageActivity::class.java), REQ_SELECT_IMAGE)
+                    val menu = org.smartiscan.ui.app.MenuDialog(this@NotesActivity)
+                    menu.setTitle(getString(R.string.share_menu_title))
+                    menu.setItems(arrayOf("拍摄照片", "从相册选取")) { _, which ->
+                        if (which == 0) capturePhoto()
+                        else startActivityForResult(Intent(this@NotesActivity, SelectImageActivity::class.java), REQ_SELECT_IMAGE)
+                    }
+                    menu.show()
                 }
             }
             override fun onClearBinClick() {
@@ -187,7 +261,41 @@ class NotesActivity : Activity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun capturePhoto() {
+        worker.execute {
+            val values = android.content.ContentValues().apply {
+                put("_display_name", org.smartiscan.notes.image.NoteImageStore.generateName())
+                put("mime_type", "image/jpeg")
+                put("is_pending", 1)
+            }
+            val uri = runCatching { contentResolver.insert(
+                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) }.getOrNull()
+            main.post {
+                if (uri == null) { TipToastPending("无法保存照片"); return@post }
+                if (isFinishing || isDestroyed || detailPanel == null) { discardCapture(uri); return@post }
+                val request = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                    putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+                    clipData = android.content.ClipData.newRawUri("", uri)
+                    addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }
+                pendingCapture = uri
+                try {
+                    startActivityForResult(request, REQ_CAMERA)
+                } catch (_: RuntimeException) {
+                    pendingCapture = null
+                    discardCapture(uri)
+                    TipToastPending("无法打开相机")
+                }
+            }
+        }
+    }
+
     private fun TipToastPending(msg: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { if (!isDestroyed) TipToastPending(msg) }
+            return
+        }
         org.smartiscan.ui.widget.TipToast.makeText(
             this, msg,
             org.smartiscan.ui.widget.TipToast.DURATION_SHORT,
@@ -227,6 +335,7 @@ class NotesActivity : Activity() {
     }
 
     private fun exitSearchMode() {
+        (searchBar as? org.smartiscan.notes.ui.search.SearchBar)?.deactivate()
         searchBar?.let { root.removeView(it) }
         searchBar = null
         actionBar.visibility = View.VISIBLE
@@ -234,7 +343,11 @@ class NotesActivity : Activity() {
     }
 
     private fun enterList() {
+        if (secureEntry) { finish(); return }
+        closePanel()
         state = STATE_LIST
+        contentHost.foreground = Theme.topShadow(this)
+        inTrash = false
         detailView?.let { contentHost.removeView(it) }
         detailView = null
         openNoteId = -1
@@ -263,7 +376,7 @@ class NotesActivity : Activity() {
             main.post {
                 folderTitle = t
                 actionBar.setTitle(t)
-                actionBar.enterState(if (state == STATE_LIST) 1 else state - 1, folderId == NotesContract.FOLDER_RECYCLE_BIN)
+                if (state == STATE_LIST) actionBar.enterState(1, folderId == NotesContract.FOLDER_RECYCLE_BIN)
             }
         }
     }
@@ -279,6 +392,7 @@ class NotesActivity : Activity() {
                 counts[f.id] = NotesRepository.queryFolderNotesCount(this, f.id)
             }
             main.post {
+                if (isDestroyed || isFinishing || state != STATE_LIST) return@post
                 val popup = FolderPopup(this, moveMode = false)
                 popup.listener = object : FolderPopup.Listener {
                     override fun onFolderPicked(id: Int, title: String) {
@@ -306,9 +420,18 @@ class NotesActivity : Activity() {
                         }
                     }
                     override fun onDeleteFolders(ids: List<Int>) {
-                        for (id in ids) NotesRepository.deleteFolder(this@NotesActivity, id, true)
-                        updateTitle()
-                        listPanel.reload()
+                        fun remove(trash: Boolean) {
+                            worker.execute {
+                                for (id in ids) NotesRepository.deleteFolder(this@NotesActivity, id, trash)
+                                main.post {
+                                    if (folderId in ids) onFolderPicked(NotesContract.FOLDER_ALL, getString(R.string.folder_all))
+                                    else listPanel.reload()
+                                }
+                            }
+                        }
+                        if (ids.none { (counts[it] ?: 0) > 0 }) remove(false)
+                        else AlertDialog.Builder(this@NotesActivity).setTitle("删除文件夹")
+                            .setItems(arrayOf("便签移入回收站", "移到全部便签")) { _, which -> remove(which == 0) }.show()
                     }
                 }
                 popup.show(actionBar, folders, counts, folderId)
@@ -317,122 +440,116 @@ class NotesActivity : Activity() {
     }
 
     private fun showFolderNameDialog(initial: String?, onConfirm: (String) -> Unit) {
-        val input = TextField(this)
+        val input = TextField(this).apply { setSingleLine(); filters = arrayOf(android.text.InputFilter.LengthFilter(NotesContract.FOLDER_NAME_MAX_LEN)) }
         initial?.let { input.setText(it); input.setSelection(it.length) }
         AlertDialog.Builder(this)
             .setTitle(if (initial == null) "新建文件夹" else "重命名文件夹")
             .setView(input)
             .setPositiveButton("确定") { _, _ ->
-                worker.execute { onConfirm(input.text.toString()) }
+                val name = input.text.toString()
+                worker.execute { onConfirm(name) }
             }
             .setNegativeButton("取消", null)
             .show()
     }
 
     private fun showMoveFolderPopup() {
+        if (secureEntry || inTrash) return
         val panel = detailPanel ?: return
+        val noteId = panel.noteId
         worker.execute {
             val folders = ArrayList<NotesRepository.FolderEntry>()
             NotesRepository.queryFolders(this)?.use { c ->
                 while (c.moveToNext()) folders.add(NotesRepository.folderFromCursor(c))
             }
-            // move targets exclude preset pseudo-folders (all/starred) and the bin
-            val targets = folders.filter {
-                it.id != NotesContract.FOLDER_ALL &&
-                    it.id != NotesContract.FOLDER_STARRED &&
-                    it.id != NotesContract.FOLDER_RECYCLE_BIN
-            }
+            val targets = folders.filter { it.id == NotesContract.FOLDER_ALL || it.id >= NotesContract.FOLDER_USER_BASE }
             val counts = HashMap<Int, Int>()
             for (f in targets) counts[f.id] = NotesRepository.queryFolderNotesCount(this, f.id)
             main.post {
+                if (isDestroyed || isFinishing || panel !== detailPanel) return@post
                 val popup = FolderPopup(this, moveMode = true)
                 popup.listener = object : FolderPopup.Listener {
                     override fun onFolderPicked(id: Int, title: String) {
                         worker.execute {
-                            NotesRepository.moveNoteToFolder(this@NotesActivity, openNoteId, id)
-                            main.post {
-                                panel.bindNote(NotesRepository.queryNoteById(this@NotesActivity, openNoteId)!!, title)
-                            }
+                            NotesRepository.moveNoteToFolder(this@NotesActivity, noteId, id)
+                            main.post { if (panel === detailPanel) panel.setFolder(id, title) }
                         }
                     }
                     override fun onCreateFolder() {
                         showFolderNameDialog(null) { name ->
                             val (rc, newId) = NotesRepository.createFolder(this@NotesActivity, name)
                             if (rc == 0) {
-                                NotesRepository.moveNoteToFolder(this@NotesActivity, openNoteId, newId.toInt())
-                                main.post {
-                                    panel.bindNote(NotesRepository.queryNoteById(this@NotesActivity, openNoteId)!!, name)
-                                }
-                            }
+                                NotesRepository.moveNoteToFolder(this@NotesActivity, noteId, newId.toInt())
+                                main.post { if (panel === detailPanel) panel.setFolder(newId.toInt(), name) }
+                            } else TipToastPending("创建失败")
                         }
                     }
                     override fun onRenameFolder(id: Int, currentTitle: String) {}
                     override fun onDeleteFolders(folderIds: List<Int>) {}
                 }
-                popup.show(actionBar, targets, counts, folderId)
+                if (panel === detailPanel) popup.show(panel.moveAnchor, targets, counts, panel.physicalFolder)
             }
         }
     }
 
     private fun showFormatModeDialog() {
         val panel = detailPanel ?: return
-        val modes = arrayOf("纯文本", "富文本", "Markdown")
+        val modes = arrayOf("无", "富文本模式", "Markdown 模式")
         val current = panel.currentFormatMode()
         AlertDialog.Builder(this)
-            .setTitle("排版模式")
+            .setTitle("选择排版模式")
             .setSingleChoiceItems(modes, current) { dialog, which ->
-                panel.setFormattingMode(which)
-                worker.execute {
-                    NotesRepository.updateNoteContent(
-                        this@NotesActivity, openNoteId,
-                        panel.currentDetail(), panel.currentRtfStyle(), which
-                    )
-                }
                 dialog.dismiss()
+                fun change() {
+                    panel.setFormattingMode(which)
+                    panel.saveNow()
+                }
+                if (which != current && current == NotesContract.FORMAT_RICH && panel.paragraphs.any {
+                        !it.isImage && (it.type != 1 || it.centered || it.bold.isNotEmpty())
+                    }) {
+                    AlertDialog.Builder(this).setMessage("切换排版模式将清除富文本样式，是否继续？")
+                        .setNegativeButton("取消", null).setPositiveButton("确定") { _, _ -> change() }.show()
+                } else change()
             }
             .show()
     }
 
     private fun showShareMenu() {
         val panel = detailPanel ?: return
-        worker.execute {
-            val note = NotesRepository.queryNoteById(this, openNoteId) ?: return@execute
-            val hasImage = note.detail?.contains("<image ") == true
-            val hasText = note.detail?.isNotBlank() == true
-            main.post {
-                // A11 ShareCenterFragment.buildActionItems (新浪长微博 excluded per spec:
-                // cloud service out of scope): copy-text first when there is text,
-                // send-as-text only when the note has no image, then image/print/mail.
-                val items = ArrayList<String>()
-                val actions = ArrayList<() -> Unit>()
-                if (hasText) {
-                    items.add(getString(org.smartiscan.notes.R.string.share_copy_text))
-                    actions.add { copyNoteText() }
-                }
-                if (!hasImage) {
-                    items.add(getString(org.smartiscan.notes.R.string.share_as_text))
-                    actions.add { shareAsText() }
-                }
-                items.add(getString(org.smartiscan.notes.R.string.share_as_image))
-                actions.add { shareAsImage() }
-                items.add(getString(org.smartiscan.notes.R.string.share_print))
-                actions.add { printNote() }
-                items.add(getString(org.smartiscan.notes.R.string.share_send_email))
-                actions.add { shareViaEmail() }
-                // first level is the A11 NotesActionMenu (smartisanos MenuDialog), NOT the
-                // system-target grid — that ChooserDialog is level two behind text/image/mail
-                val dlg = org.smartiscan.ui.app.MenuDialog(this)
-                dlg.setTitle(getString(org.smartiscan.notes.R.string.share_menu_title))
-                dlg.setItems(items.toTypedArray()) { _, which -> actions[which].invoke() }
-                dlg.show()
-            }
+        if (secureEntry || inTrash) return
+        val hasImage = panel.paragraphs.any { it.isImage }
+        val hasText = currentNoteText().isNotBlank()
+        // A11 ShareCenterFragment.buildActionItems (新浪长微博 excluded per spec:
+        // cloud service out of scope): copy-text first when there is text,
+        // send-as-text only when the note has no image, then image/print/mail.
+        val items = ArrayList<String>()
+        val actions = ArrayList<() -> Unit>()
+        if (hasText) {
+            items.add(getString(org.smartiscan.notes.R.string.share_copy_text))
+            actions.add { copyNoteText() }
         }
+        if (!hasImage) {
+            items.add(getString(org.smartiscan.notes.R.string.share_as_text))
+            actions.add { shareAsText() }
+        }
+        items.add(getString(org.smartiscan.notes.R.string.share_as_image))
+        actions.add { shareAsImage() }
+        items.add(getString(org.smartiscan.notes.R.string.share_print))
+        actions.add { printNote() }
+        items.add(getString(org.smartiscan.notes.R.string.share_send_email))
+        actions.add { shareViaEmail() }
+        // first level is the A11 NotesActionMenu (smartisanos MenuDialog), NOT the
+        // system-target grid — that ChooserDialog is level two behind text/image/mail
+        val dlg = org.smartiscan.ui.app.MenuDialog(this)
+        dlg.setTitle(getString(org.smartiscan.notes.R.string.share_menu_title))
+        dlg.setItems(items.toTypedArray()) { _, which -> actions[which].invoke() }
+        dlg.show()
     }
 
     private fun currentNoteText(): String {
         val panel = detailPanel ?: return ""
         // strip image tags for the plain-text form
-        return panel.currentDetail().replace(NotesContract.IMAGE_TAG_REGEX, "")
+        return panel.currentDetail().replace(NotesContract.IMAGE_TAG_REGEX, "\n")
     }
 
     private fun copyNoteText() {
@@ -450,15 +567,21 @@ class NotesActivity : Activity() {
     }
 
     private fun shareAsImage() {
-        detailPanel?.saveNow()
-        startActivity(Intent(this, org.smartiscan.notes.share.LongImagePreviewActivity::class.java).apply {
-            putExtra(org.smartiscan.notes.share.LongImagePreviewActivity.EXTRA_NOTES_ID, openNoteId)
-        })
+        afterSave { id ->
+            startActivity(Intent(this, org.smartiscan.notes.share.LongImagePreviewActivity::class.java).apply {
+                putExtra(org.smartiscan.notes.share.LongImagePreviewActivity.EXTRA_NOTES_ID, id)
+            })
+        }
+    }
+
+    private fun afterSave(action: (Long) -> Unit) {
+        val panel = detailPanel ?: return
+        panel.saveNow()
+        worker.execute { main.post { if (!isDestroyed && panel === detailPanel) action(panel.noteId) } }
     }
 
     private fun printNote() {
-        detailPanel?.saveNow()
-        org.smartiscan.notes.share.NotePrinter.print(this, openNoteId)
+        afterSave { org.smartiscan.notes.share.NotePrinter.print(this, it) }
     }
 
     private fun shareViaEmail() {
@@ -484,19 +607,29 @@ class NotesActivity : Activity() {
     }
 
     private fun createNote() {
+        if (creating) return
+        creating = true
+        val targetFolder = folderId
         worker.execute {
-            val values = NoteFactory.buildInsertValues(this, "", folderId)
+            val values = NoteFactory.buildInsertValues(this, "", targetFolder)
+            if (secureEntry) values.put("secure", 1)
             val uri = NotesRepository.insertNote(this, values)
             main.post {
-                uri?.let { openNote(android.content.ContentUris.parseId(it), edit = true) }
+                creating = false
+                val id = uri?.lastPathSegment?.toLongOrNull() ?: return@post
+                if (isDestroyed || isFinishing) worker.execute { NotesRepository.deleteNoteRow(this, id) }
+                else openNote(id, edit = true)
             }
         }
     }
 
     private var detailPanel: DetailPanel? = null
 
-    private fun openNote(noteId: Long, edit: Boolean) {
+    private fun openNote(noteId: Long, edit: Boolean, previous: Bundle? = null) {
+        if (searchBar != null) exitSearchMode()
+        closePanel()
         state = STATE_DETAIL
+        contentHost.foreground = null
         openNoteId = noteId
         listPanel.visibility = View.GONE
         val panel = DetailPanel(this)
@@ -511,7 +644,9 @@ class NotesActivity : Activity() {
             override fun onStarChanged(starred: Boolean) {}
             override fun onExitEmpty() {}
             override fun onEditModeChanged(editing: Boolean) {
-                actionBar.enterState(if (editing) 3 else 2, folderId == NotesContract.FOLDER_RECYCLE_BIN)
+                org.smartiscan.notes.provider.NotesEditState.isInEdit = editing
+                state = if (editing) STATE_EDIT else STATE_DETAIL
+                actionBar.enterState(if (editing) 3 else 2, inTrash)
             }
             override fun onRequestCropImage(position: Int, name: String) {
                 cropPosition = position
@@ -527,11 +662,18 @@ class NotesActivity : Activity() {
         panel.applyTheme()
         worker.execute {
             val note = NotesRepository.queryNoteById(this, noteId)
+            val name = if (note == null || note.folderId == NotesContract.FOLDER_ALL) getString(R.string.folder_all)
+            else contentResolver.query(android.net.Uri.parse(NotesContract.URI_FOLDERS), arrayOf("title"),
+                "_id = ?", arrayOf(note.folderId.toString()), null)?.use { if (it.moveToFirst()) it.getString(0) else null }
             main.post {
-                if (note != null) {
-                    panel.bindNote(note, folderTitle)
-                    actionBar.enterState(if (edit) 3 else 2, folderId == NotesContract.FOLDER_RECYCLE_BIN)
-                    if (edit) panel.enterEdit(0, 0)
+                if (isDestroyed || detailPanel !== panel) return@post
+                if (note == null) { enterList(); return@post }
+                inTrash = note.inTrash
+                panel.bindNote(note, name ?: folderTitle)
+                if (secureEntry) panel.restrictToNewNote()
+                actionBar.enterState(2, inTrash)
+                if (edit && !inTrash) {
+                    if (previous != null) panel.restoreEditorPosition(previous) else panel.enterEdit(0, 0)
                 }
             }
         }
@@ -541,6 +683,7 @@ class NotesActivity : Activity() {
 
     private fun handleBack() {
         when {
+            secureEntry -> finish()
             searchBar != null -> exitSearchMode()
             state == STATE_DETAIL || state == STATE_EDIT -> {
                 val panel = detailPanel
@@ -557,22 +700,27 @@ class NotesActivity : Activity() {
 
     private val backCallback = android.window.OnBackInvokedCallback { handleBack() }
 
-    private fun leaveDetail() {
-        val panel = detailPanel
-        if (panel != null) {
-            if (panel.isEmptyNote()) {
-                // A11: exiting with an empty note deletes it outright
-                worker.execute { NotesRepository.deleteNoteRow(this, openNoteId) }
-            } else {
-                panel.saveNow()
-            }
+    private fun leaveDetail() = enterList()
+
+    private fun closePanel() {
+        val panel = detailPanel ?: return
+        org.smartiscan.notes.provider.NotesEditState.isInEdit = false
+        val id = openNoteId
+        if (panel.noteId == id && panel.isEmptyNote() && !inTrash) {
+            panel.saveNow()
+            worker.execute { NotesRepository.deleteNoteRow(this, id) }
+        } else {
+            panel.saveNow()
         }
+        panel.listener = null
+        contentHost.removeView(panel)
+        detailView = null
         detailPanel = null
-        enterList()
     }
 
     override fun onStart() {
         super.onStart()
+        if (themeGeneration != (ThemeManager.from(this).current?.generation ?: 0L)) applyTheme()
         ThemeManager.from(this).addListener(mainExecutor, themeListener)
     }
 
@@ -583,23 +731,31 @@ class NotesActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (state == STATE_LIST) listPanel.reload()
+        if (!secureEntry && state == STATE_LIST) listPanel.reload()
+        org.smartiscan.notes.provider.NotesEditState.isInEdit = state == STATE_EDIT
     }
 
     override fun onPause() {
         // A11 save chain: content is flushed on pause, deduped by the dirty flag
         detailPanel?.saveNow()
+        org.smartiscan.notes.provider.NotesEditState.isInEdit = false
         super.onPause()
     }
 
     override fun onDestroy() {
-        worker.shutdown()
+        if (isFinishing) closePanel()
+        discardCapture(pendingCapture)
         super.onDestroy()
     }
 
     private fun applyTheme() {
-        root.background = Theme.tiled(this, "app.notes.bg.page")
+        org.smartiscan.notes.ui.StatusBarStrip.refresh(this)
+        root.background = Theme.drawable(this, "app.notes.bg.page")
+            ?: org.smartiscan.ui.PageBackground.create(this)
+        contentHost.foreground = if (state == STATE_LIST) Theme.topShadow(this) else null
         actionBar.applyTheme()
         listPanel.applyTheme()
+        detailPanel?.applyTheme()
+        themeGeneration = ThemeManager.from(this).current?.generation ?: 0L
     }
 }
