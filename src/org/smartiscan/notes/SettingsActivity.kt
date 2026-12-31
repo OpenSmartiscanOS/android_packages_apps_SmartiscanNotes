@@ -44,9 +44,10 @@ class SettingsActivity : Activity() {
     private lateinit var itemPlain: ListItemCheck
     private lateinit var itemRtf: ListItemCheck
     private lateinit var itemMarkdown: ListItemCheck
+    private val sectionLabels = ArrayList<TextView>(2)
 
     private val themeListener = ThemeManager.ThemeListener { _: ThemeInfo ->
-        main.post { applyPageBackground() }
+        main.post { if (!isDestroyed) applyTheme() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,11 +72,12 @@ class SettingsActivity : Activity() {
         val contentFrame = FrameLayout(this)
         scroll = ScrollView(this).apply {
             isFillViewport = true
+            isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_ALWAYS
         }
         column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, Design.px(this@SettingsActivity, 120f), 0, Design.px(this@SettingsActivity, 40f))
+            setPadding(0, Design.px(this@SettingsActivity, CONTENT_TOP), 0, Design.px(this@SettingsActivity, 40f))
         }
 
         // ---- format mode section
@@ -86,11 +88,14 @@ class SettingsActivity : Activity() {
         itemPlain.groupPosition = ListItem.GroupPosition.TOP
         itemRtf.groupPosition = ListItem.GroupPosition.MIDDLE
         itemMarkdown.groupPosition = ListItem.GroupPosition.BOTTOM
-        column.addView(itemPlain)
-        column.addView(itemRtf)
-        column.addView(itemMarkdown)
+        addGroupItem(itemPlain)
+        addGroupItem(itemRtf)
+        addGroupItem(itemMarkdown)
 
         // ---- legal section
+        column.addView(View(this), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, Design.px(this, 35f)
+        ))
         column.addView(sectionLabel(getString(R.string.low_info)))
         val agreement = ListItemText(this).apply {
             title = getString(R.string.user_agreement)
@@ -102,8 +107,8 @@ class SettingsActivity : Activity() {
         }
         agreement.groupPosition = ListItem.GroupPosition.TOP
         privacy.groupPosition = ListItem.GroupPosition.BOTTOM
-        column.addView(agreement)
-        column.addView(privacy)
+        addGroupItem(agreement)
+        addGroupItem(privacy)
 
         scroll.addView(column)
         contentFrame.addView(scroll, FrameLayout.LayoutParams(
@@ -133,9 +138,9 @@ class SettingsActivity : Activity() {
                 statusBarSpacer.layoutParams = lp
             }
             column.setPadding(
-                Design.px(this, 30f),
-                Design.px(this@SettingsActivity, 120f),
-                Design.px(this, 30f),
+                0,
+                Design.px(this, CONTENT_TOP),
+                0,
                 bars.bottom + Design.px(this@SettingsActivity, 40f)
             )
             insets
@@ -146,7 +151,7 @@ class SettingsActivity : Activity() {
             WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
         )
 
-        applyPageBackground()
+        applyTheme()
         ThemeManager.from(this).addListener(mainExecutor, themeListener)
 
         val current = NotesPrefs.defaultTextFormat(this)
@@ -165,10 +170,12 @@ class SettingsActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun applyPageBackground() {
+    private fun applyTheme() {
         scroll.setPadding(0, 0, 0, 0)
         scroll.background = Theme.tiled(this, "app.notes.settings.bg")
             ?: PageBackground.create(this)
+        val bold = Fonts.typeface(this, Fonts.WEIGHT_BOLD)
+        sectionLabels.forEach { it.typeface = bold }
     }
 
     private fun applySelection(mode: Int) {
@@ -178,15 +185,25 @@ class SettingsActivity : Activity() {
     }
 
     private fun sectionLabel(text: String): TextView {
-        return TextView(this).apply {
+        val label = TextView(this).apply {
             this.text = text
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, Design.textPx(this@SettingsActivity, 32.5f))
-            typeface = Fonts.typeface(this@SettingsActivity, Fonts.WEIGHT_REGULAR)
-            setTextColor(0xFF787878.toInt())
-            val l = Design.px(this@SettingsActivity, 45f)
-            val t = Design.px(this@SettingsActivity, 48f)
-            setPadding(l, t, l, Design.px(this@SettingsActivity, 16f))
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, Design.textPx(this@SettingsActivity, 33.75f))
+            setTextColor(0x80000000.toInt())
+            val side = Design.px(this@SettingsActivity, 75f)
+            setPadding(side, 0, side, 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = Design.px(this@SettingsActivity, 15f) }
         }
+        sectionLabels.add(label)
+        return label
+    }
+
+    private fun addGroupItem(item: ListItem) {
+        val side = Design.px(this, 30f)
+        column.addView(item, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(side, 0, side, 0) })
     }
 
     private fun checkItem(label: String): ListItemCheck {
@@ -204,6 +221,8 @@ class SettingsActivity : Activity() {
     }
 
     companion object {
+        // Preserve the first format row position without adding a cloud group.
+        private const val CONTENT_TOP = 167f
         private const val PRIVACY_TEXT =
             "便签内容仅存储在本机应用私有目录，不上传任何服务器。" +
                 "系统分享、全局搜索与一步功能按你显式授权的范围读取内容；" +

@@ -95,6 +95,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         folderMove.text = title
     }
     private val footer = View(context)
+    private var lastPaperRowHeight = 0
     private var markdownPreview: List<NoteParagraph>? = null
     private var removed = mutableSetOf<String>()
     private fun refreshPreview() {
@@ -111,7 +112,17 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     init {
         quickBar = QuickInputBar(context)
         adapter = PAdapter()
-        listView = ListView(context).apply {
+        listView = object : ListView(context) {
+            override fun layoutChildren() {
+                super.layoutChildren()
+                val footerIndex = count - 1 - firstVisiblePosition
+                if (footerIndex !in 0 until childCount || getChildAt(footerIndex) !== footer) return
+                if (footerIndex > 0) {
+                    lastPaperRowHeight = (getChildAt(footerIndex - 1) as? ParagraphRow)?.height ?: 0
+                }
+                (footer.background as? PaperRuling)?.continueAfter(lastPaperRowHeight)
+            }
+        }.apply {
             adapter = this@DetailPanel.adapter
             divider = null
             selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
@@ -211,8 +222,8 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         footer.apply {
             setOnClickListener { if (!editMode) enterEdit(paragraphs.lastIndex) }
             minimumHeight = Design.px(context, 2200f)
-            background = Theme.drawable(context, "app.notes.detail.footer_bg")
         }
+        applyPaperFooter()
         listView.addFooterView(footer)
         listView.itemsCanFocus = true
 
@@ -269,6 +280,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         formattingMode = entry.formatMode
         quickBar.setFormatMode(entry.formatMode)
         modifyTime = entry.modifyTime
+        lastPaperRowHeight = 0
         paragraphs.clear()
         if (entry.formatMode == org.smartiscan.notes.NotesContract.FORMAT_MARKDOWN) {
             paragraphs.addAll(NoteParagraph.parseMarkdownEdit(entry.detail))
@@ -399,8 +411,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         folderMove.setPadding(0, 0, 0, 0)
         folderMove.background = Theme.drawable(context, "app.notes.folder.more_bg")
         timeView.setCompoundDrawablesWithIntrinsicBounds(null, null, Theme.drawable(context, "app.notes.detail.header_line"), null)
-        footer.setPadding(0, 0, 0, 0)
-        footer.background = Theme.drawable(context, "app.notes.detail.footer_bg")
+        applyPaperFooter()
         updateStarIcon()
         updateFormatIcon()
         val focus = focusedParagraphIndex()
@@ -455,6 +466,13 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         updateQuickBarVisibility()
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(windowToken, 0)
+    }
+
+    private fun applyPaperFooter() {
+        val ruled = Theme.drawable(context, "app.notes.detail.item_bg")?.withPaperRuling()
+        if (ruled is PaperRuling) ruled.continueAfter(lastPaperRowHeight)
+        footer.background = (ruled as? PaperRuling) ?: Theme.drawable(context, "app.notes.detail.footer_bg")
+        footer.setPadding(0, 0, 0, 0)
     }
 
     private var imeVisible = false

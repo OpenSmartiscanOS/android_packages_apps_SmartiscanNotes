@@ -10,7 +10,6 @@
 package org.smartiscan.notes.ui.list
 
 import android.content.Context
-import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -68,11 +67,10 @@ class ListPanel(context: Context) : FrameLayout(context) {
             Design.px(context, Dimen.SEARCH_PADDING_RIGHT), 0)
         val fake = TextView(context).apply {
             text = context.getString(org.smartiscan.notes.R.string.search)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 35f))
-            setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 33.75f))
+            setTextColor(0x337a2f01)
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(Design.px(context, 40f), 0, 0, 0)
-            background = Theme.drawable(context, "app.notes.search.field")
+            applySearchFieldTheme(this)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, Design.px(context, 93f))
         }
@@ -244,15 +242,21 @@ class ListPanel(context: Context) : FrameLayout(context) {
     fun applyTheme() {
         background = null
         emptyImage.setImageDrawable(Theme.drawable(context, "app.notes.list.empty"))
-        val field = searchHeader?.getChildAt(0) as? TextView
-        field?.background = Theme.drawable(context, "app.notes.search.field")
-        field?.setCompoundDrawablesWithIntrinsicBounds(Theme.drawable(context, "app.notes.search.ic_left"), null, null, null)
-        field?.compoundDrawablePadding = Design.px(context, 12f)
-        field?.setPadding(Design.px(context, 20f), 0, 0, 0)
+        (searchHeader?.getChildAt(0) as? TextView)?.let(::applySearchFieldTheme)
         refreshHeader.applyTheme()
         for (i in 0 until listView.childCount) {
             (listView.getChildAt(i) as? NoteCardView)?.applyTheme()
         }
+    }
+
+    private fun applySearchFieldTheme(field: TextView) {
+        // The list entry in A11 embeds a magnifier in search_normal.9.png.
+        val listBackground = Theme.drawable(context, "app.notes.search.list_field")
+        field.background = listBackground ?: Theme.drawable(context, "app.notes.search.field")
+        val magnifier = if (listBackground == null) Theme.drawable(context, "app.notes.search.ic_left") else null
+        field.setCompoundDrawablesWithIntrinsicBounds(magnifier, null, null, null)
+        field.compoundDrawablePadding = if (magnifier == null) 0 else Design.px(context, 12f)
+        field.setPadding(Design.px(context, if (listBackground != null) 77.5f else 20f), 0, 0, 0)
     }
 
     fun setFolder(id: Int) {

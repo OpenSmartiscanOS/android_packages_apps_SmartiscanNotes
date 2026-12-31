@@ -31,7 +31,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -47,6 +46,7 @@ import org.smartiscan.notes.model.ImageTag
 import org.smartiscan.notes.model.NoteParagraph
 import org.smartiscan.notes.model.RtfStyle
 import org.smartiscan.notes.ui.Theme
+import org.smartiscan.ui.Fonts
 
 object LongImageRenderer {
     const val WIDTH = 990
@@ -152,6 +152,8 @@ object LongImageRenderer {
         private val padR = dp(c, 7f)
         private val spacingExtra = (dp(c, 5.5f) + .5f).toInt().toFloat() // A11 getDimensionPixelSize
         private val mult = 1.2f                  // Preview.MULT
+        private val regularFace = Fonts.typeface(c, Fonts.WEIGHT_REGULAR)
+        private val boldFace = Fonts.typeface(c, Fonts.WEIGHT_BOLD)
 
         private class PP {
             lateinit var paint: TextPaintCompat
@@ -194,10 +196,10 @@ object LongImageRenderer {
                 pp.paint = TextPaintCompat(Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     textSize = px
                     this.color = color
-                    typeface = Typeface.create(Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
+                    typeface = if (bold) boldFace else regularFace
                 })
                 pp.boldPaint = TextPaintCompat(Paint(pp.paint.p)).apply {
-                    p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    p.typeface = boldFace
                 }
                 // A11 RTFPreviewParagraph.calFontHeight quirk: paragraphs WITHOUT bold
                 // spans measure fontHeight from the BOLD paint, paragraphs with bolds

@@ -30,6 +30,9 @@
     <string name="rtf_button_bold">Bold</string>
     <string name="rtf_button_quite">Quote</string>
     <string name="rtf_button_todo_list">To-do List</string>
+    <string name="long_image_back">Back</string>
+    <string name="long_image_next">Next</string>
+    <string name="long_image_save">Save Image</string>
     <string name="share_menu_title">Actions</string>
     <string name="share_copy_text">Copy Text</string>
     <string name="share_as_text">Send as a Text</string>

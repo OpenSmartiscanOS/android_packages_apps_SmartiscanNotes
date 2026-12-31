@@ -45,10 +45,6 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
     var plainMode = false
     var allowToggle = true
 
-    init {
-        background = Theme.drawable(context, "app.notes.detail.item_bg")
-    }
-
     private var bound: NoteParagraph? = null
     private val watcher = object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -66,8 +62,7 @@ class ParagraphRow(context: Context) : RelativeLayout(context) {
         alpha = 1f
         binding = true
         bound = p
-        setPadding(0, 0, 0, 0)
-        background = Theme.drawable(context, "app.notes.detail.item_bg")
+        background = Theme.drawable(context, "app.notes.detail.item_bg")?.withPaperRuling()
         setPadding(0, 0, 0, 0)
         minimumHeight = Design.px(context, 107f)
         removeAllViews()

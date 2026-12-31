@@ -35,6 +35,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
 import org.smartiscan.notes.NotesContract
+import org.smartiscan.notes.R
 import org.smartiscan.notes.data.NotesRepository
 import org.smartiscan.notes.model.NoteParagraph
 import org.smartiscan.notes.provider.NotesFileProvider
@@ -105,10 +106,12 @@ class LongImagePreviewActivity : Activity() {
 
         btnBack = ImageView(this).apply {
             id = View.generateViewId()
+            contentDescription = getString(R.string.long_image_back)
             setOnClickListener { finish() }
         }
         btnShare = ImageView(this).apply {
             id = View.generateViewId()
+            contentDescription = getString(R.string.long_image_next)
             isEnabled = false
             alpha = 0.4f
             setOnClickListener {
@@ -121,6 +124,7 @@ class LongImagePreviewActivity : Activity() {
         }
         btnSave = ImageView(this).apply {
             id = View.generateViewId()
+            contentDescription = getString(R.string.long_image_save)
             isEnabled = false
             alpha = 0.4f
             setOnClickListener {
@@ -172,6 +176,7 @@ class LongImagePreviewActivity : Activity() {
 
         val scroll = ScrollView(this).apply {
             isFillViewport = false
+            isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_ALWAYS
         }
         scrollContent = LinearLayout(this).apply {
