@@ -62,6 +62,10 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     private val starBox: CheckBox
     private val formatIcon: ImageView
     private val quickBar: QuickInputBar
+    private var platformScrollThumb: android.graphics.drawable.Drawable? = null
+    private var platformScrollBarSize = 0
+    private var platformScrollFadeDuration = 0
+    private var platformScrollFadeDelay = 0
 
     val paragraphs = mutableListOf<NoteParagraph>()
 
@@ -148,6 +152,10 @@ class DetailPanel(context: Context) : FrameLayout(context) {
                 false
             }
         }
+        platformScrollThumb = listView.verticalScrollbarThumbDrawable
+        platformScrollBarSize = listView.scrollBarSize
+        platformScrollFadeDuration = listView.scrollBarFadeDuration
+        platformScrollFadeDelay = listView.scrollBarDefaultDelayBeforeFade
         headerView = RelativeLayout(context).apply {
             minimumHeight = Design.px(context, Dimen.DETAIL_HEADER_HEIGHT)
             background = Theme.drawable(context, "app.notes.detail.header_bg")
@@ -406,6 +414,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     }
 
     fun applyTheme() {
+        applyScrollTheme()
         folderMove.typeface = Fonts.typeface(context, Fonts.WEIGHT_BOLD)
         val regular = Fonts.typeface(context, Fonts.WEIGHT_REGULAR)
         timeView.typeface = regular
@@ -425,6 +434,17 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         if (editMode && imeVisible) refocus(focus, cursor)
         headerView.setPadding(Design.px(context, 95f), 0, 0, 0)
         quickBar.applyTheme()
+    }
+
+    private fun applyScrollTheme() {
+        // A11 NotesActivity inherits the DeviceDefault.Light scrollbar. The user
+        // theme supplies that drawable, while the platform owns range and fading.
+        val themed = Theme.drawable(context, "app.notes.scrollbar.thumb")
+        listView.verticalScrollbarThumbDrawable = themed ?: platformScrollThumb
+        listView.scrollBarSize = if (themed != null) Design.px(context, 25f) else platformScrollBarSize
+        listView.scrollBarFadeDuration = if (themed != null) 250 else platformScrollFadeDuration
+        listView.scrollBarDefaultDelayBeforeFade = if (themed != null) 300 else platformScrollFadeDelay
+        listView.invalidate()
     }
 
     // ------------------------------------------------------------ editing

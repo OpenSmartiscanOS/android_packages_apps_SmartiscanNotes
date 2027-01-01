@@ -46,6 +46,7 @@ class TextParagraphView(context: Context) : EditText(
     private var centered = false
     private val bulletPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var quoteSign: android.graphics.drawable.Drawable? = null
+    private var firstLineHeadCenter = 0
 
     init {
         setBackgroundColor(Color.TRANSPARENT)
@@ -54,6 +55,10 @@ class TextParagraphView(context: Context) : EditText(
         inputType = EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE
         imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN
         setTextColor(Color.rgb(0x6e, 0x48, 0x2f))
+        includeFontPadding = false
+        // Preserve the reference font line instead of reserving A16 locale fallback
+        // minimum metrics for text already covered by the active theme font.
+        isLocalePreferredLineHeightForMinimumUsed = false
         bulletPaint.color = Theme.color(context, "app.notes.color.quote_line", 0xffede3d5.toInt())
         bulletPaint.style = Paint.Style.FILL
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
@@ -62,19 +67,17 @@ class TextParagraphView(context: Context) : EditText(
     fun bind(p: NoteParagraph) {
         paragraphType = p.type
         centered = p.centered
-        val d = if (p.type == RtfStyle.TYPE_TODO) Design.px(context, 0f) else Design.px(context, Dimen.TEXT_PADDING_LEFT)
+        val d = when (p.type) {
+            RtfStyle.TYPE_TODO -> 0
+            // A11 quoteStyle truncates its content margin, unlike XML padding.
+            RtfStyle.TYPE_QUOTE -> Design.pxF(context, Dimen.QUOTE_LEFT_PADDING).toInt()
+            else -> Design.px(context, Dimen.TEXT_PADDING_LEFT)
+        }
         val extraLeft = when (p.type) {
             RtfStyle.TYPE_LIST -> Design.px(context, 57f) // R2 text begins at x147
             RtfStyle.TYPE_QUOTE -> Design.px(context, 57f) // width of the quote sign
             else -> 0
         }
-        val extraBottom = when (p.type) {
-            RtfStyle.TYPE_LIST -> 23f
-            RtfStyle.TYPE_QUOTE -> 22f
-            else -> 0f
-        }
-        setPadding(d + extraLeft, 0, Design.px(context, Dimen.TEXT_PADDING_RIGHT), Design.px(context, 8f + extraBottom))
-        minimumHeight = Design.px(context, 107f + extraBottom)
         val size = when (p.type) {
             RtfStyle.TYPE_TITLE -> Dimen.TITLE_SIZE
             RtfStyle.TYPE_QUOTE -> Dimen.QUOTE_TEXT_SIZE
@@ -82,11 +85,27 @@ class TextParagraphView(context: Context) : EditText(
         }
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, size))
         typeface = Fonts.typeface(context, paragraphFontWeight(p.type))
+        val fm = paint.fontMetricsInt
+        val pitch = Theme.drawable(context, "app.notes.detail.item_bg")?.intrinsicHeight
+            ?.takeIf { it > 0 } ?: Design.px(context, 105f)
+        val lines = paragraphLineMetrics(
+            pitch, Design.px(context, 30f), fm.top, fm.bottom, fm.ascent, fm.descent,
+        )
+        val headHeight = when (p.type) {
+            RtfStyle.TYPE_LIST -> Design.pxF(context, Dimen.LIST_ICON_WIDTH).toInt()
+            RtfStyle.TYPE_QUOTE -> Design.pxF(context, Dimen.QUOTE_ICON_WIDTH).toInt()
+            else -> 0
+        }
+        setLineSpacing(lines.extraLineSpacing.toFloat(), 1f)
+        setPadding(d + extraLeft, lines.verticalPadding,
+            Design.px(context, Dimen.TEXT_PADDING_RIGHT), lines.verticalPadding)
+        minimumHeight = lines.minimumHeight(headHeight)
+        firstLineHeadCenter = lines.headCenterY()
         setTextColor(
             if (p.type == RtfStyle.TYPE_QUOTE) Color.rgb(0x9e, 0x83, 0x6c)
             else Color.rgb(0x6e, 0x48, 0x2f)
         )
-        gravity = if (p.centered) Gravity.CENTER else (Gravity.CENTER_VERTICAL or Gravity.START)
+        gravity = if (p.centered) Gravity.CENTER else (Gravity.TOP or Gravity.START)
         quoteSign = if (p.type == RtfStyle.TYPE_QUOTE)
             Theme.drawable(context, "app.notes.detail.quote_edit") else null
 
@@ -119,7 +138,7 @@ class TextParagraphView(context: Context) : EditText(
             RtfStyle.TYPE_LIST -> {
                 // bullet circle at the first line's vertical center
                 if (lineCount > 0) {
-                    val y = (height - paddingBottom + paddingTop) * 0.5f
+                    val y = scrollY + firstLineHeadCenter.toFloat()
                     // A11 listStyle uses its own 34dp padding and 28dp head width.
                     // Keep the text padding independent from the bullet head geometry.
                     val x = Design.px(context, Dimen.LIST_PADDING_LEFT) +
@@ -129,10 +148,12 @@ class TextParagraphView(context: Context) : EditText(
             }
             RtfStyle.TYPE_QUOTE -> {
                 quoteSign?.let { sign ->
-                    val w = Design.px(context, Dimen.QUOTE_ICON_WIDTH)
+                    val w = Design.pxF(context, Dimen.QUOTE_ICON_WIDTH).toInt()
                     val h = sign.intrinsicHeight * w / maxOf(sign.intrinsicWidth, 1)
-                    val x = Design.px(context, Dimen.TEXT_PADDING_LEFT)
-                    val y = (height - paddingBottom + paddingTop - h) / 2
+                    val x = Design.pxF(context, Dimen.QUOTE_LEFT_PADDING).toInt()
+                    // The reference compound head cancels the paragraph-height
+                    // centering adjustment and remains at its first line's padding.
+                    val y = scrollY + paddingTop
                     sign.setBounds(x, y, x + w, y + h)
                     sign.draw(canvas)
                 }
