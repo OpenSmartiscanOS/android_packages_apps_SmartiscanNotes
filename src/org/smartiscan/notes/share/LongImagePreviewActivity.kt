@@ -252,7 +252,7 @@ class LongImagePreviewActivity : Activity() {
         StatusBarStrip.refresh(this)
         root.background = Theme.drawable(this, "app.notes.bg.page") ?: PageBackground.create(this)
         (scrollContent.parent as View).foreground = Theme.topShadow(this)
-        headerBar.background = Theme.tiled(this, "app.notes.titlebar.bg")
+        headerBar.background = Theme.titleBar(this)
             ?: ColorDrawable(StatusBarStrip.FALLBACK_BROWN)
         shadowView.setPadding(0, 0, 0, 0)
         shadowView.background = Theme.drawable(this, "app.notes.titlebar.shadow")

@@ -67,6 +67,9 @@ object Dimen {
     const val TITLE_SIZE = 45f // 18sp
     const val QUOTE_TEXT_SIZE = 35f // 14sp
     const val IMAGE_DESCRIBE_TEXT_SIZE = 37.5f // 15sp
+    const val LIST_PADDING_LEFT = 85f // rtf_list_left_padding 34dp
+    const val LIST_ICON_WIDTH = 70f // rtf_list_icon_width 28dp
+    const val LIST_BULLET_RADIUS = 5.825f // rtf_list_head_circle_radius 2.33dp
     const val QUOTE_LEFT_PADDING = 97.5f // 39dp
     const val QUOTE_ICON_WIDTH = 57.5f // 23dp
     const val TEXT_CURSOR_WIDTH = 5f // 2dp

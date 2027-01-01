@@ -20,7 +20,6 @@ import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
-import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.text.TextUtils
@@ -32,6 +31,7 @@ import android.widget.ImageView
 import android.widget.RelativeLayout
 import android.widget.TextView
 import org.smartiscan.ui.Design
+import org.smartiscan.ui.Fonts
 
 class NotesActionBar(context: Context) : RelativeLayout(context) {
 
@@ -57,13 +57,15 @@ class NotesActionBar(context: Context) : RelativeLayout(context) {
     private val btnShare = themedButton("app.notes.titlebar.btn_send", "➤")
     private val btnDelete = themedButton("app.notes.titlebar.btn_trash", "🗑")
     private val btnRestore = themedButton("app.notes.titlebar.btn_restore", "↺")
-    private val btnBoom = themedButton("app.notes.titlebar.btn_boom", "✸")
+    // P5.3 supplies the provider later. A11 keeps the absent-provider button
+    // clickable at 30% opacity, so the agreed local explanation remains available.
+    private val btnBoom = themedButton("app.notes.titlebar.btn_boom", "✸").apply { alpha = 0.3f }
     private val btnDone = themedButton("app.notes.titlebar.btn_done", "✓")
     private val btnInsertImage = themedButton("app.notes.titlebar.btn_images", "▣")
     private val btnClearBin = TextView(context).apply {
         text = "清空回收站"
         setTextSize(TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 35f))
-        typeface = Typeface.DEFAULT_BOLD
+        typeface = Fonts.typeface(context, Fonts.WEIGHT_BOLD)
         setTextColor(Color.rgb(0xcc, 0x87, 0x39))
         gravity = Gravity.CENTER
         setPadding(Design.px(context, 20f), 0, Design.px(context, 20f), 0)
@@ -72,7 +74,7 @@ class NotesActionBar(context: Context) : RelativeLayout(context) {
 
     val titleView = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, Dimen.ACTIONBAR_TITLE_SIZE))
-        typeface = Typeface.DEFAULT_BOLD
+        typeface = Fonts.typeface(context, Fonts.WEIGHT_BOLD)
         setTextColor(Color.WHITE)
         setShadowLayer(Design.pxF(context, 0.1f), 0f, Design.pxF(context, 2f), 0xff453d3b.toInt())
         setPadding(Design.px(context, Dimen.TITLE_PADDING_LEFT), 0, Design.px(context, Dimen.TITLE_PADDING_RIGHT), 0)
@@ -150,7 +152,10 @@ class NotesActionBar(context: Context) : RelativeLayout(context) {
     }
 
     fun applyTheme() {
-        background = Theme.tiled(context, "app.notes.titlebar.bg")
+        val bold = Fonts.typeface(context, Fonts.WEIGHT_BOLD)
+        titleView.typeface = bold
+        btnClearBin.typeface = bold
+        background = Theme.titleBar(context)
             ?: ColorDrawable(StatusBarStrip.FALLBACK_BROWN)
         btnSettings.setImageDrawable(iconOrFallback(context, "app.notes.titlebar.btn_setting", "⚙"))
         btnBack.setImageDrawable(iconOrFallback(context, "app.notes.titlebar.btn_back", "←"))

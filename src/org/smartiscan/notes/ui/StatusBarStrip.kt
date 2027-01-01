@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * A11 ActionBarBindStatusBar semantics (StatusBarActivity): the brown title
- * material visually continues through the status bar area. Windows already
+ * material is paired with the separate status_bar_bg strip. Windows already
  * lay out in screen on A16 edge-to-edge, so the only missing piece is a
  * strip view on top of the decor view, sized to the status bar height and
- * painted with the titlebar material; icons switch to light glyphs.
+ * painted with that status-bar resource; icons switch to light glyphs.
  * Controlled by Settings.Secure smartiscan_notes_immersive_statusbar
  * (default 1); setting 0 restores the A16-native look.
  */
@@ -38,7 +38,7 @@ object StatusBarStrip {
             decor.addView(strip, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, 0, Gravity.TOP))
         }
-        strip.background = Theme.tiled(activity, "app.notes.titlebar.bg")
+        strip.background = Theme.drawable(activity, "app.notes.bg.statusbar")
             ?: ColorDrawable(FALLBACK_BROWN)
         decor.post {
             val h = decor.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.top ?: run {
@@ -58,7 +58,7 @@ object StatusBarStrip {
     fun refresh(activity: Activity) {
         val decor = activity.window.decorView as? ViewGroup ?: return
         val strip = decor.findViewWithTag<View>(TAG_STRIP) ?: return
-        strip.background = Theme.tiled(activity, "app.notes.titlebar.bg")
+        strip.background = Theme.drawable(activity, "app.notes.bg.statusbar")
             ?: ColorDrawable(FALLBACK_BROWN)
     }
 }

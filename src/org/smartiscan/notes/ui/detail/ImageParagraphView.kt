@@ -26,6 +26,7 @@ import org.smartiscan.notes.model.ImageTag
 import org.smartiscan.notes.ui.Dimen
 import org.smartiscan.notes.ui.Theme
 import org.smartiscan.ui.Design
+import org.smartiscan.ui.Fonts
 
 class ImageParagraphView(context: Context) : RelativeLayout(context) {
 
@@ -123,6 +124,7 @@ class ImageParagraphView(context: Context) : RelativeLayout(context) {
     }
 
     fun applyTheme() {
+        describe.typeface = Fonts.typeface(context, Fonts.WEIGHT_REGULAR)
         deleteBtn.setImageDrawable(org.smartiscan.notes.ui.NotesActionBar.iconOrFallback(context, "app.notes.detail.image_btn_delete", "−"))
         editDesBtn.setImageDrawable(org.smartiscan.notes.ui.NotesActionBar.iconOrFallback(context, "app.notes.detail.image_btn_edit_des", "✎"))
         editImgBtn.setImageDrawable(org.smartiscan.notes.ui.NotesActionBar.iconOrFallback(context, "app.notes.detail.image_btn_edit_img", "▦"))

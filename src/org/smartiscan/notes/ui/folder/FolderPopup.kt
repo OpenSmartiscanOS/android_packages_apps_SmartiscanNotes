@@ -17,7 +17,6 @@ package org.smartiscan.notes.ui.folder
 
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.text.TextUtils
 import android.view.Gravity
@@ -36,6 +35,7 @@ import org.smartiscan.notes.data.NotesRepository
 import org.smartiscan.notes.ui.Dimen
 import org.smartiscan.notes.ui.Theme
 import org.smartiscan.ui.Design
+import org.smartiscan.ui.Fonts
 
 class FolderPopup(
     private val context: Context,
@@ -101,7 +101,7 @@ class FolderPopup(
             val caption = TextView(context).apply {
                 text = "转移至其他文件夹"
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 30f))
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = Fonts.typeface(context, Fonts.WEIGHT_BOLD)
                 setTextColor(0x4c000000)
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, 0, 0, 0)
@@ -335,6 +335,9 @@ class FolderRowView(context: Context) : RelativeLayout(context) {
         onPick: () -> Unit,
         onRename: () -> Unit
     ) {
+        val regular = Fonts.typeface(context, Fonts.WEIGHT_REGULAR)
+        nameView.typeface = regular
+        countView.typeface = regular
         icon.setImageDrawable(Theme.drawable(context, iconKeyFor(folder.id)))
         val disabledPreset = editMode && !editable
         val disabledColor = 0xffd4d4d5.toInt()

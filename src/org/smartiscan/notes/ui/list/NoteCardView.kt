@@ -30,6 +30,7 @@ import org.smartiscan.notes.model.NoteTime
 import org.smartiscan.notes.ui.Dimen
 import org.smartiscan.notes.ui.Theme
 import org.smartiscan.ui.Design
+import org.smartiscan.ui.Fonts
 
 class NoteCardView(context: Context) : RelativeLayout(context) {
 
@@ -160,6 +161,8 @@ class NoteCardView(context: Context) : RelativeLayout(context) {
     }
 
     fun applyTheme() {
+        val face = Fonts.typeface(context, Fonts.WEIGHT_REGULAR)
+        listOf(agoView, timeView, titleView, deleteButton).forEach { it.typeface = face }
         for (view in listOf(card, clip, deleteButton, binOpsLayout)) view.setPadding(0, 0, 0, 0)
         starView.setImageDrawable(Theme.drawable(context, "app.notes.list.star"))
         binOpsLayout.background = Theme.drawable(context, "app.notes.list.slider_restore")

@@ -39,6 +39,14 @@ object Theme {
         return bmp
     }
 
+    /** A11 ActionBarBindStatusBar stretches one image across the full title bar. */
+    fun titleBar(context: Context): Drawable? {
+        val immerse = android.provider.Settings.Secure.getInt(
+            context.contentResolver, "smartiscan_notes_immersive_statusbar", 1) == 1
+        return drawable(context, notesTitleBarResourceKey(immerse))
+            ?: if (immerse) drawable(context, notesTitleBarResourceKey(false)) else null
+    }
+
     fun topShadow(context: Context): Drawable? {
         val shadow = drawable(context, "app.notes.titlebar.shadow") ?: return null
         return android.graphics.drawable.LayerDrawable(arrayOf(shadow)).apply {
@@ -69,3 +77,7 @@ object Theme {
         return bmp
     }
 }
+
+/** Kept independent of Android resources so both background branches are host-tested. */
+internal fun notesTitleBarResourceKey(immerse: Boolean): String =
+    if (immerse) "app.notes.titlebar.bg_immerse" else "app.notes.titlebar.bg"

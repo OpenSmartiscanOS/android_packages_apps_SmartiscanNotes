@@ -28,6 +28,7 @@ import org.smartiscan.notes.model.RtfStyle
 import org.smartiscan.notes.ui.Dimen
 import org.smartiscan.notes.ui.Theme
 import org.smartiscan.ui.Design
+import org.smartiscan.ui.Fonts
 
 class TextParagraphView(context: Context) : EditText(
     android.view.ContextThemeWrapper(context, org.smartiscan.notes.R.style.NotesEditor)
@@ -48,7 +49,10 @@ class TextParagraphView(context: Context) : EditText(
 
     init {
         setBackgroundColor(Color.TRANSPARENT)
-        inputType = EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE or EditorInfo.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        // A11 mixed_view_rich_edit_view_item uses textMultiLine. RichEditTextView
+        // sets NO_FULLSCREEN (33554432) without disabling the IME suggestions.
+        inputType = EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE
+        imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN
         setTextColor(Color.rgb(0x6e, 0x48, 0x2f))
         bulletPaint.color = Theme.color(context, "app.notes.color.quote_line", 0xffede3d5.toInt())
         bulletPaint.style = Paint.Style.FILL
@@ -77,7 +81,7 @@ class TextParagraphView(context: Context) : EditText(
             else -> Dimen.TEXT_SIZE
         }
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, size))
-        typeface = if (p.type == RtfStyle.TYPE_TITLE) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        typeface = Fonts.typeface(context, paragraphFontWeight(p.type))
         setTextColor(
             if (p.type == RtfStyle.TYPE_QUOTE) Color.rgb(0x9e, 0x83, 0x6c)
             else Color.rgb(0x6e, 0x48, 0x2f)
@@ -116,9 +120,11 @@ class TextParagraphView(context: Context) : EditText(
                 // bullet circle at the first line's vertical center
                 if (lineCount > 0) {
                     val y = (height - paddingBottom + paddingTop) * 0.5f
-                    val x = Design.px(context, Dimen.TEXT_PADDING_LEFT) +
-                            Design.px(context, 57.5f) / 2f
-                    canvas.drawCircle(x, y, Design.pxF(context, 5.825f), bulletPaint)
+                    // A11 listStyle uses its own 34dp padding and 28dp head width.
+                    // Keep the text padding independent from the bullet head geometry.
+                    val x = Design.px(context, Dimen.LIST_PADDING_LEFT) +
+                            Design.px(context, Dimen.LIST_ICON_WIDTH) / 2f
+                    canvas.drawCircle(x, y, Design.pxF(context, Dimen.LIST_BULLET_RADIUS), bulletPaint)
                 }
             }
             RtfStyle.TYPE_QUOTE -> {
@@ -134,3 +140,7 @@ class TextParagraphView(context: Context) : EditText(
         }
     }
 }
+
+/** A11 titleStyle is bold. All other paragraph styles use the regular family. */
+internal fun paragraphFontWeight(type: Int): Int =
+    if (type == RtfStyle.TYPE_TITLE) Fonts.WEIGHT_BOLD else Fonts.WEIGHT_REGULAR

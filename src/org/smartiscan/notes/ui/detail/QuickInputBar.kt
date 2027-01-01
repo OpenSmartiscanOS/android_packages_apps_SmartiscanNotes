@@ -12,12 +12,12 @@ package org.smartiscan.notes.ui.detail
 
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Typeface
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.smartiscan.notes.ui.Theme
 import org.smartiscan.ui.Design
+import org.smartiscan.ui.Fonts
 
 class QuickInputBar(context: Context) : LinearLayout(context) {
 
@@ -135,6 +135,7 @@ class QuickInputBar(context: Context) : LinearLayout(context) {
         // A11 setRichTextBackground: the bar itself is transparent — the continuous
         // amber/green strip comes from the per-button ninepatch selectors.
         background = null
+        val regular = Fonts.typeface(context, Fonts.WEIGHT_REGULAR)
         for (b in buttons) {
             b.view.background = Theme.drawable(context, if (markdownSkin) b.bgKey else b.iconKey)
             if (markdownSkin) {
@@ -153,7 +154,7 @@ class QuickInputBar(context: Context) : LinearLayout(context) {
                 b.view.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 b.view.setPadding(0, 0, 0, Design.px(context, 10f))
             }
-            b.view.typeface = Typeface.DEFAULT
+            b.view.typeface = regular
             b.view.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null)
         }
     }

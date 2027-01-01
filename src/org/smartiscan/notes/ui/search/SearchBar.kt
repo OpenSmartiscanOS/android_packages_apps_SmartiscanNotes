@@ -34,9 +34,9 @@ class SearchBar(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        // same brown tile as the action bar it replaces (A11: the search bar
-        // slides up into the title area, keeping the brown bar background)
-        background = Theme.tiled(context, "app.notes.titlebar.bg")
+        // A11 list_fragment_search_view_new uses one full-width action_bar_default
+        // background while the search bar occupies the title area.
+        background = Theme.drawable(context, "app.notes.titlebar.bg")
         val sidePad = Design.px(context, 15f)
         setPadding(sidePad, 0, 0, 0)
 

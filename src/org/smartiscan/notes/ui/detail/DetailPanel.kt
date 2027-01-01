@@ -38,6 +38,7 @@ import org.smartiscan.notes.model.RtfStyle
 import org.smartiscan.notes.ui.Dimen
 import org.smartiscan.notes.ui.Theme
 import org.smartiscan.ui.Design
+import org.smartiscan.ui.Fonts
 
 class DetailPanel(context: Context) : FrameLayout(context) {
 
@@ -154,7 +155,7 @@ class DetailPanel(context: Context) : FrameLayout(context) {
         folderMove = TextView(context).apply {
             id = generateViewId()
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, 25f))
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            typeface = Fonts.typeface(context, Fonts.WEIGHT_BOLD)
             setTextColor(Color.rgb(0xb9, 0xa6, 0x91))
             gravity = android.view.Gravity.CENTER
             maxWidth = Design.px(context, 225f)
@@ -405,6 +406,10 @@ class DetailPanel(context: Context) : FrameLayout(context) {
     }
 
     fun applyTheme() {
+        folderMove.typeface = Fonts.typeface(context, Fonts.WEIGHT_BOLD)
+        val regular = Fonts.typeface(context, Fonts.WEIGHT_REGULAR)
+        timeView.typeface = regular
+        countView.typeface = regular
         background = null
         headerView.setPadding(0, 0, 0, 0)
         headerView.background = Theme.drawable(context, "app.notes.detail.header_bg")
