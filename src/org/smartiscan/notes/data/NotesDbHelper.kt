@@ -66,6 +66,7 @@ class NotesDbHelper private constructor(context: Context) :
                 " deleted INTEGER DEFAULT 0" +
                 ");"
         )
+        createBackupIds(db)
         val now = System.currentTimeMillis()
         for (id in intArrayOf(
             NotesContract.FOLDER_ALL,
@@ -84,11 +85,17 @@ class NotesDbHelper private constructor(context: Context) :
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE notes_file ADD COLUMN secure INTEGER NOT NULL DEFAULT 0")
+        if (oldVersion < 3) createBackupIds(db)
+    }
+
+    private fun createBackupIds(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS note_backup_ids(note_id INTEGER PRIMARY KEY, uid TEXT NOT NULL UNIQUE)")
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS delete_note_backup_id AFTER DELETE ON notes_file BEGIN DELETE FROM note_backup_ids WHERE note_id=old._id; END")
     }
 
     companion object {
         private const val DB_NAME = "notes_info.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
 
         @Volatile
         private var instance: NotesDbHelper? = null

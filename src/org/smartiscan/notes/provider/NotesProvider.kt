@@ -39,6 +39,12 @@ import org.smartiscan.notes.model.ImageTag
 class NotesProvider : ContentProvider() {
 
     private lateinit var helper: NotesDbHelper
+    private val backup by lazy { org.smartiscan.notes.backup.NotesBackupEndpoint(requireNotNull(context)) }
+    private fun backupPath(uri: Uri): Boolean = uri.pathSegments.firstOrNull() == "backup"
+    override fun openFile(uri: Uri, mode: String): android.os.ParcelFileDescriptor {
+        if (backupPath(uri)) return backup.openFile(uri, mode)
+        throw java.io.FileNotFoundException("NOTES_FILE_ROUTE")
+    }
 
     override fun onCreate(): Boolean {
         helper = NotesDbHelper.getInstance(context!!)
@@ -92,10 +98,14 @@ class NotesProvider : ContentProvider() {
         }
     }
 
-    override fun getType(uri: Uri): String? = when (matcher.match(uri)) {
+    override fun getType(uri: Uri): String? {
+        if (backupPath(uri)) { backup.enforce(); return "application/x-ndjson" }
+        return when (matcher.match(uri)) {
         NOTES, NOTES_NO_POS, POS, USER_SEARCH, FOLDERS -> "vnd.android.cursor.dir/vnd.org.smartiscan.notes"
         NOTES_ID, NOTES_NO_POS_ID, POS_ID, FOLDERS_ID -> "vnd.android.cursor.item/vnd.org.smartiscan.notes"
         else -> throw IllegalArgumentException("Unknown URL: $uri")
+    }
+
     }
 
     // ------------------------------------------------------------------ query
@@ -107,6 +117,7 @@ class NotesProvider : ContentProvider() {
         selectionArgs: Array<out String>?,
         sortOrder: String?
     ): Cursor? {
+        if (backupPath(uri)) { backup.enforce(); throw UnsupportedOperationException("BACKUP_STREAM_ONLY") }
         val db = helper.writableDatabase
         val match = matcher.match(uri)
         // Secure notes remain in the owner's unlocked list. No external index or
@@ -220,6 +231,7 @@ class NotesProvider : ContentProvider() {
     // ------------------------------------------------------------------ insert
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? {
+        if (backupPath(uri)) { backup.enforce(); throw UnsupportedOperationException("BACKUP_STREAM_ONLY") }
         if (values == null) return null
         val db = helper.writableDatabase
         return when (matcher.match(uri)) {
@@ -317,6 +329,7 @@ class NotesProvider : ContentProvider() {
     // ------------------------------------------------------------------ update
 
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int {
+        if (backupPath(uri)) { backup.enforce(); throw UnsupportedOperationException("BACKUP_STREAM_ONLY") }
         if (values == null) return 0
         val db = helper.writableDatabase
         val match = matcher.match(uri)
@@ -399,6 +412,7 @@ class NotesProvider : ContentProvider() {
     // ------------------------------------------------------------------ delete
 
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int {
+        if (backupPath(uri)) { backup.enforce(); throw UnsupportedOperationException("BACKUP_STREAM_ONLY") }
         val db = helper.writableDatabase
         val match = matcher.match(uri)
         when (match) {
@@ -467,6 +481,7 @@ class NotesProvider : ContentProvider() {
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        if (method in setOf("estimate_v1", "contains_v1", "import_v1", "end_session_v1")) return backup.call(method, arg, extras)
         val permission = if (method == NotesContract.CALL_COPY_AND_CHANGE_IMAGE_NAME)
             "org.smartiscan.permission.WRITE_NOTES" else "org.smartiscan.permission.READ_NOTES"
         requireNotNull(context).enforceCallingOrSelfPermission(permission, "Notes provider")

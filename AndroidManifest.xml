@@ -31,6 +31,9 @@
         </intent>
     </queries>
 
+    <uses-permission android:name="org.smartiscan.permission.TEXT_BOOM" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="org.smartiscan.permission.BACKUP_RESTORE" />
     <application
         android:name=".NotesApp"
         android:allowBackup="false"
@@ -106,7 +109,12 @@
             android:authorities="org.smartiscan.notes.provider"
             android:exported="true"
             android:readPermission="org.smartiscan.permission.READ_NOTES"
-            android:writePermission="org.smartiscan.permission.WRITE_NOTES" />
+            android:writePermission="org.smartiscan.permission.WRITE_NOTES"
+            android:grantUriPermissions="false">
+            <path-permission android:pathPrefix="/backup/v1"
+                android:readPermission="org.smartiscan.permission.BACKUP_RESTORE"
+                android:writePermission="org.smartiscan.permission.BACKUP_RESTORE" />
+        </provider>
 
         <!-- exported=false like androidx FileProvider: cross-app reads happen only through
              per-uri grants handed out with share/view intents. -->
@@ -135,5 +143,10 @@
             android:name=".ui.detail.ImagePreviewActivity"
             android:exported="false"
             android:theme="@style/NotesTheme" />
+        <activity android:name=".backup.BackupAuthorizationActivity" android:exported="true"
+            android:permission="org.smartiscan.permission.BACKUP_RESTORE" android:excludeFromRecents="true">
+            <intent-filter><action android:name="org.smartiscan.notes.action.AUTHORIZE_BACKUP" />
+                <category android:name="android.intent.category.DEFAULT" /></intent-filter>
+        </activity>
     </application>
 </manifest>

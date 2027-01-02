@@ -238,7 +238,25 @@ open class NotesActivity : Activity() {
                 showShareMenu()
             }
             override fun onBoomClick(anchor: View) {
-                TipToastPending("大爆炸暂不可用")
+                val text = currentNoteText()
+                if (text.isBlank()) return
+                if (text.length > 16384 || text.toByteArray(Charsets.UTF_8).size > 16384) {
+                    TipToastPending("文字超过 16 KB，请先选取一段内容")
+                    return
+                }
+                if (android.provider.Settings.Secure.getInt(contentResolver,
+                        "smartiscan_bigbang_enabled", 1) == 0) return
+                try {
+                    startActivity(Intent("org.smartiscan.textboom.action.BOOM_TEXT")
+                        .setClassName("org.smartiscan.textboom",
+                            "org.smartiscan.textboom.ProtectedBoomActivity")
+                        .putExtra("boom_text", text).putExtra("boom_index", 0)
+                        .putExtra("boom_read_only", true))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    TipToastPending("大爆炸组件暂不可用")
+                } catch (_: SecurityException) {
+                    TipToastPending("大爆炸权限未配置")
+                }
             }
             override fun onDoneClick() {
                 if (secureEntry) finish() else detailPanel?.exitEdit()
